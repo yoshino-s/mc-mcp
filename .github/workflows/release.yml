@@ -1,0 +1,481 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build & publish (e.g. v1.0.0)"
+        required: true
+        type: string
+      publish_pypi:
+        description: "Publish mcmcp-cli to PyPI"
+        required: false
+        default: false
+        type: boolean
+      publish_modrinth:
+        description: "Publish mod JARs to Modrinth"
+        required: false
+        default: false
+        type: boolean
+      publish_curseforge:
+        description: "Publish mod JARs to CurseForge"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Resolve Release Metadata
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      pep440_version: ${{ steps.meta.outputs.pep440_version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      release_type: ${{ steps.meta.outputs.release_type }}
+    steps:
+      - name: Compute version and channel
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid semver tag: ${TAG}" >&2
+            exit 1
+          fi
+
+          PRERELEASE="false"
+          RELEASE_TYPE="release"
+          if [[ "${VERSION}" == *-* ]]; then
+            PRERELEASE="true"
+            if [[ "${VERSION}" == *alpha* ]]; then
+              RELEASE_TYPE="alpha"
+            else
+              RELEASE_TYPE="beta"
+            fi
+          fi
+
+          # Convert semver prerelease tags (e.g. 1.0.0-beta.1 -> 1.0.0b1) to PEP 440
+          PEP440_VERSION="$(python3 - "${VERSION}" <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          m = re.match(r'^(\d+\.\d+\.\d+)(?:-(alpha|a|beta|b|rc)\.?(\d+))?$', v)
+          if m:
+              base, pre, num = m.groups()
+              if pre:
+                  prefix = {'alpha': 'a', 'a': 'a', 'beta': 'b', 'b': 'b', 'rc': 'rc'}[pre]
+                  print(f"{base}{prefix}{num}")
+              else:
+                  print(base)
+          else:
+              print(v.replace('-', ''))
+          PY
+          )"
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "pep440_version=${PEP440_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "release_type=${RELEASE_TYPE}" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Run Core & CLI Tests
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run core unit tests
+        run: ./gradlew -p core test -Pmod_version=${{ needs.prepare.outputs.version }} --no-daemon
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run CLI tests
+        working-directory: cli
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          pytest -q
+
+  build-mods:
+    name: Build ${{ matrix.name }}
+    needs: [prepare, test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MC 1.21.1 (Fabric + NeoForge)
+            project: mc121
+            loaders: "fabric neoforge"
+          - name: MC 1.20.1 (Fabric + Forge)
+            project: mc120
+            loaders: "fabric forge"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ${{ matrix.name }} (v${{ needs.prepare.outputs.version }})
+        run: ./gradlew -p ${{ matrix.project }} build -Pmod_version=${{ needs.prepare.outputs.version }} --no-daemon
+
+      - name: Collect release JARs
+        run: |
+          mkdir -p dist-release
+          for loader in ${{ matrix.loaders }}; do
+            for f in "${{ matrix.project }}/${loader}/build/libs"/mc-mcp-bridge-*.jar; do
+              [[ -e "$f" ]] || continue
+              case "$f" in
+                *-sources.jar|*-dev.jar|*-dev-shadow.jar) continue ;;
+                *) cp -v "$f" dist-release/ ;;
+              esac
+            done
+          done
+          ls -lh dist-release/
+
+      - name: Upload mod JARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: jars-${{ matrix.project }}
+          path: dist-release/*.jar
+          if-no-files-found: error
+
+  build-cli-and-skills:
+    name: Build Python CLI & Skills Bundle
+    needs: [prepare, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Stamp release version into CLI package
+        env:
+          PEP440_VERSION: ${{ needs.prepare.outputs.pep440_version }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+
+          ver = os.environ["PEP440_VERSION"]
+
+          pyproject = Path("cli/pyproject.toml")
+          pyproject.write_text(
+              re.sub(r'^version\s*=\s*"[^"]+"', f'version = "{ver}"', pyproject.read_text(), count=1, flags=re.M)
+          )
+
+          init_py = Path("cli/src/mcmcp_cli/__init__.py")
+          init_py.write_text(
+              re.sub(r'^__version__\s*=\s*"[^"]+"', f'__version__ = "{ver}"', init_py.read_text(), count=1, flags=re.M)
+          )
+          PY
+
+      - name: Build & verify sdist and wheel
+        working-directory: cli
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+
+      - name: Package Agent Skills bundle
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          mkdir -p skills-dist
+          tar -czf "skills-dist/mc-mcp-skills-${VERSION}.tar.gz" skills install-skills.sh
+          zip -rq "skills-dist/mc-mcp-skills-${VERSION}.zip" skills install-skills.sh
+          ls -lh skills-dist/
+
+      - name: Upload CLI dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-dist
+          path: cli/dist/*
+          if-no-files-found: error
+
+      - name: Upload Skills bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: skills-dist
+          path: skills-dist/*
+          if-no-files-found: error
+
+  github-release:
+    name: Create GitHub Release
+    needs: [prepare, build-mods, build-cli-and-skills]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+
+      - name: Assemble release assets & checksums
+        run: |
+          mkdir -p release-files
+          cp release-artifacts/jars-mc121/*.jar release-files/
+          cp release-artifacts/jars-mc120/*.jar release-files/
+          cp release-artifacts/cli-dist/* release-files/
+          cp release-artifacts/skills-dist/* release-files/
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-files/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.tag }}"
+          prerelease: ${{ needs.prepare.outputs.prerelease }}
+          generate_release_notes: true
+          body: |
+            ## MC MCP Bridge `${{ needs.prepare.outputs.tag }}`
+
+            ### Mod JARs (Client & Dedicated Server, Zero Hard Mod Dependencies)
+            - **MC 1.21.x (NeoForge)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.21.1-neoforge.jar`
+            - **MC 1.21.x (Fabric / Quilt)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.21.1-fabric.jar`
+            - **MC 1.20.x (Forge)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.20.1-forge.jar`
+            - **MC 1.20.x (Fabric / Quilt)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.20.1-fabric.jar`
+
+            ### CLI & Agent Skills
+            - **Python CLI**: `uv tool install mcmcp-cli` or `pip install mcmcp-cli` (wheel & sdist also attached below)
+            - **Agent Skills**: `mc-mcp-skills-${{ needs.prepare.outputs.version }}.tar.gz` / `.zip`
+          files: release-files/*
+
+  publish-pypi:
+    name: Publish CLI to PyPI
+    needs: [prepare, build-cli-and-skills, github-release]
+    if: >-
+      (github.event_name == 'push' && vars.ENABLE_PYPI_PUBLISH == 'true') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_pypi == true)
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/mcmcp-cli
+    permissions:
+      id-token: write
+    steps:
+      - name: Download CLI dist
+        uses: actions/download-artifact@v4
+        with:
+          name: cli-dist
+          path: dist/
+
+      - name: Detect auth mode
+        id: auth
+        env:
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [[ -n "${PYPI_API_TOKEN}" ]]; then
+            echo "use_token=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "use_token=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish to PyPI (OIDC Trusted Publishing)
+        if: steps.auth.outputs.use_token != 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+
+      - name: Publish to PyPI (API Token)
+        if: steps.auth.outputs.use_token == 'true'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          packages-dir: dist/
+
+  publish-modrinth:
+    name: Publish Mods to Modrinth
+    needs: [prepare, build-mods, github-release]
+    if: >-
+      (github.event_name == 'push' && vars.MODRINTH_PROJECT_ID != '') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_modrinth == true)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download mod JARs
+        uses: actions/download-artifact@v4
+        with:
+          path: jars
+
+      - name: Publish MC 1.21.1 Fabric/Quilt to Modrinth
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-fabric.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 Fabric/Quilt)"
+          version: "${{ needs.prepare.outputs.version }}+1.21.1-fabric"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: |
+            fabric
+            quilt
+          game-versions: |
+            1.21
+            1.21.1
+
+      - name: Publish MC 1.21.1 NeoForge to Modrinth
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-neoforge.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 NeoForge)"
+          version: "${{ needs.prepare.outputs.version }}+1.21.1-neoforge"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: neoforge
+          game-versions: |
+            1.21
+            1.21.1
+
+      - name: Publish MC 1.20.1 Fabric/Quilt to Modrinth
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-fabric.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Fabric/Quilt)"
+          version: "${{ needs.prepare.outputs.version }}+1.20.1-fabric"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: |
+            fabric
+            quilt
+          game-versions: |
+            1.20
+            1.20.1
+
+      - name: Publish MC 1.20.1 Forge to Modrinth
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-forge.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Forge)"
+          version: "${{ needs.prepare.outputs.version }}+1.20.1-forge"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: forge
+          game-versions: |
+            1.20
+            1.20.1
+
+  publish-curseforge:
+    name: Publish Mods to CurseForge
+    needs: [prepare, build-mods, github-release]
+    if: >-
+      (github.event_name == 'push' && vars.CURSEFORGE_PROJECT_ID != '') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish_curseforge == true)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download mod JARs
+        uses: actions/download-artifact@v4
+        with:
+          path: jars
+
+      - name: Publish MC 1.21.1 Fabric/Quilt to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-fabric.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 Fabric/Quilt)"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: |
+            fabric
+            quilt
+          game-versions: |
+            1.21
+            1.21.1
+          java: |
+            Java 21
+
+      - name: Publish MC 1.21.1 NeoForge to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-neoforge.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 NeoForge)"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: neoforge
+          game-versions: |
+            1.21
+            1.21.1
+          java: |
+            Java 21
+
+      - name: Publish MC 1.20.1 Fabric/Quilt to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-fabric.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Fabric/Quilt)"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: |
+            fabric
+            quilt
+          game-versions: |
+            1.20
+            1.20.1
+          java: |
+            Java 17
+
+      - name: Publish MC 1.20.1 Forge to CurseForge
+        uses: Kir-Antipov/mc-publish@v3.3
+        with:
+          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
+          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-forge.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Forge)"
+          version-type: ${{ needs.prepare.outputs.release_type }}
+          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
+          loaders: forge
+          game-versions: |
+            1.20
+            1.20.1
+          java: |
+            Java 17

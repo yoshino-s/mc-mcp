@@ -1,0 +1,141 @@
+---
+name: minecraft-mcmcp
+description: Control and inspect a live Minecraft instance (1.20.x / 1.21.x, Fabric / Forge / NeoForge / Quilt) through the auto-discovering `mcmcp` CLI backed by MC MCP Bridge. Use whenever the user wants to inspect or operate a running Minecraft client/server, take screenshots, query world/blocks/items/player/entities, execute gameplay actions or commands, inspect/control any open GUI, diagnose modded tech/magic machines (Mekanism, Thermal, Powah, GTCEu, EnderIO, Pipez, Create, Oritech, Botania, Modular Machinery, Draconic Evolution, etc.), manage AE2 or Refined Storage (RS1/RS2) networks/auto-crafting, or track/claim FTB Quests. Resilient to dynamic Minecraft starts, stops, and restarts without relying on a persistent MCP connection.
+---
+
+# Minecraft Control via `mcmcp` (MC MCP Bridge)
+
+Use the stateless `mcmcp` CLI instead of assuming a permanently alive MCP connection. Minecraft clients and servers launch, close, and restart dynamically; every `mcmcp` invocation auto-discovers the active MC MCP Bridge HTTP server on demand.
+
+## 1. Auto-Discovery & Lifecycle Workflow
+
+Always verify instance availability before running stateful gameplay or UI actions:
+
+1. **Discover or wait for a live instance**
+   ```bash
+   mcmcp discover
+   # If Minecraft is still launching or loading a save:
+   mcmcp wait --in-world --timeout 120
+   ```
+   Discovery order: `--url` / `--port` -> `MCMCP_URL` / `MCMCP_PORT` -> runtime beacons (`~/.mcmcp/instances/<pid>-<port>.json`) -> nearby `config/mcmcp.json` -> localhost port scan (`25580..25595`).
+2. **Check runtime capabilities & active conditional integrations**
+   ```bash
+   mcmcp status
+   ```
+   Check `in_world`, `side` (`client` vs `dedicated_server`), `allow_actions`, `allow_commands`, and `integrations` (29 ATM10/AE2-ecosystem/tech/magic/storage/quest integrations: `ftbquests`, `ae2`, `extendedae`, `ae2cs`, `ae2lt`, `omnisequence`, `neoecoae`, `justdirethings`, `refinedstorage`, `mekanism`, `thermal`, `powah`, `gtceu`, `modern_industrialization`, `industrialforegoing`, `enderio`, `pipez`, `create`, `oritech`, `pneumaticcraft`, `extremereactors`, `fluxnetworks`, `ars_nouveau`, `botania`, `productivebees`, `modularmachinery`, `draconicevolution`, `curios`, `jei`). Any unlisted mod automatically falls back to the 5-layer universal inspector (`mcmcp machine inspect`).
+   - Only call mod-specific commands when that integration shows `enabled: true` in `mcmcp status` (or verify with `mcmcp tools --names-only`).
+   - On `dedicated_server`, screenshot and client UI commands are unavailable; world, block, machine, player, inventory, and server-side mod tools still work.
+3. **Handle dynamic restarts gracefully**
+   - Exit code `2` (`NO_INSTANCE` / `CONNECTION_FAILED` / `TIMEOUT`): Minecraft is closed or restarting. Wait with `mcmcp wait --in-world --timeout 90` or inform the user to launch/enter a world.
+   - Exit code `3` (`UNAUTHORIZED`): Pass `--token <secret>` or set `MCMCP_TOKEN` matching `config/mcmcp.json` `authToken`.
+   - Use `--wait <seconds>` on any command to transparently wait for a restarting instance.
+
+## 2. Core Command Quick Reference
+
+### World, Blocks & Player State
+```bash
+mcmcp world info
+mcmcp player info --raycast 8
+mcmcp player entities --radius 32 --filter zombie
+mcmcp block info                      # crosshair block (state, tags, NBT, capabilities)
+mcmcp block info -x 10 -y 64 -z -5
+mcmcp block scan -r 12 --filter furnace
+```
+
+### Inventory & Items
+```bash
+mcmcp item inventory --tooltips
+mcmcp item info --slot mainhand
+mcmcp item info --id minecraft:diamond_pickaxe
+mcmcp item search "processor" --mod ae2 --limit 20
+```
+
+### Gameplay Controls & Commands
+```bash
+mcmcp player look -x 10.5 -y 65 -z -4.5
+mcmcp player move --forward --sprint --ticks 20
+mcmcp player hotbar 0
+mcmcp player interact-block 10 64 -5 --face north
+mcmcp player interact-entity 42 --hand main
+mcmcp player use --hand main
+mcmcp player attack
+mcmcp player drop --all
+mcmcp cmd run "time set day"
+mcmcp cmd chat "Hello from mcmcp"
+```
+
+### Screenshots & Live GUI
+```bash
+mcmcp screenshot -o /tmp/mc.png
+mcmcp screenshot -o /tmp/gui.png --crop-to-gui
+mcmcp ui info --include-empty --screenshot /tmp/gui.png
+mcmcp ui hover --slot 0
+mcmcp ui click --text "Start"
+mcmcp ui click-slot 36 --type QUICK_MOVE
+mcmcp ui drag --from-slot 0 --to-slot 8
+mcmcp ui type "iron ingot" --clear --submit
+mcmcp ui key ESCAPE
+mcmcp ui scroll --dy -3
+mcmcp ui close
+```
+
+### Universal Tech Machines & Mod Integrations (ATM10 + Universal Fallback)
+```bash
+mcmcp machine inspect                 # Universal 5-layer fallback (ANY mod: 6-face capabilities, auto-telemetry, structured NBT, suggested_tool)
+mcmcp machine mek                     # Mekanism
+mcmcp machine thermal                 # Thermal Series / CoFH
+mcmcp machine powah                   # Powah!
+mcmcp machine gtceu                   # GregTech CEu Modern
+mcmcp machine mi                      # Modern Industrialization (ATM10)
+mcmcp machine if                      # Industrial Foregoing (ATM10)
+mcmcp machine enderio                 # Ender IO machines & conduit bundles
+mcmcp machine pipez                   # Pipez pipes, upgrades & filters
+mcmcp machine create                  # Create / 机械动力 kinetics, tanks & boilers
+mcmcp machine oritech                 # Oritech / 奥瑞科技 machines, addons & accelerators
+mcmcp machine pnc                     # PneumaticCraft pressure, heat & upgrades
+mcmcp machine reactor                 # Extreme Reactors / Bigger Reactors
+mcmcp machine flux                    # Flux Networks wireless power & stats
+mcmcp machine ars                     # Ars Nouveau source jars, relays & apparatus
+mcmcp machine botania                 # Botania / 植物魔法 mana pools, spreaders, flowers & altars
+mcmcp machine bees                    # Productive Bees hives, occupants, upgrades & centrifuges
+mcmcp machine mm                      # Modular Machinery / 模块化机械 & Custom Machinery
+mcmcp machine de                      # Draconic Evolution / 龙研 Energy Core, Reactor & Fusion
+mcmcp machine jdt                     # Just Dire Things / Just Dyna Things / JDTE
+mcmcp machine eae                     # ExtendedAE / ExtendedAE Plus (EAE/EAEP)
+mcmcp machine ae2cs                   # AE2 Crystal Science (水晶科技)
+mcmcp machine ae2lt                   # AE2 Lightning Tech (闪电科技)
+mcmcp machine omni                    # OmniSequence (万象构序)
+mcmcp machine neoeco                  # NeoECO ("neo eco")
+mcmcp ae2 summary                     # Applied Energistics 2 (+ planners, plan, execute, stall, patterns)
+mcmcp rs summary                      # Refined Storage RS1/RS2
+mcmcp ftbquests quests --status available
+mcmcp curios equipped
+mcmcp jei state --set-filter "copper"
+```
+
+### Dynamic Escape Hatch (Any MCP Tool)
+```bash
+mcmcp tools --names-only
+mcmcp call <mcp_tool_name> key1=value1 --args '{"key2": 123}'
+```
+
+## 3. Routing to References & Sub-Skills
+
+Load the specialized reference or sub-skill when working deeply in a domain:
+
+| Task / Domain | Read Reference | Or Invoke Sub-Skill |
+|---|---|---|
+| Full CLI <-> MCP 1:1 tool table & flags | [references/cli-reference.md](references/cli-reference.md) | — |
+| Multi-instance discovery, restarts, auth, server mode | [references/discovery-lifecycle.md](references/discovery-lifecycle.md) | — |
+| GUI inspection, slot layout, fluid bars, screenshots, hover/click/drag | [references/ui-control.md](references/ui-control.md) | `minecraft-mcmcp-ui` |
+| Modded tech & magic machines (Mekanism, Thermal, Powah, GTCEu, EnderIO, Pipez, Create, Oritech, Botania, Modular Machinery, Draconic Evolution) | [references/tech-mods.md](references/tech-mods.md) | `minecraft-mcmcp-tech` |
+| AE2 ME network, storage search, crafting simulation & submission | — | `minecraft-mcmcp-ae2` |
+| Refined Storage (RS1 1.20 / RS2 1.21) storage & auto-crafting | — | `minecraft-mcmcp-rs` |
+| FTB Quests chapters, task progress, quest GUI & reward claiming | — | `minecraft-mcmcp-quests` |
+
+## 4. Operating Rules
+
+- **Observe before acting**: Before clicking a UI element, interacting with a machine, or moving items, capture current state (`ui info`, `player info`, `machine inspect`, or `ae2 plan`).
+- **Verify after acting**: Re-query state (or re-capture a cropped GUI screenshot) after mutations to confirm the game accepted the action.
+- **Respect permissions**: Never assume `allow_commands` or `allow_actions` is enabled; check `mcmcp status` and surface clear errors if disabled in `config/mcmcp.json`.
+- **Keep screenshots readable**: When reading an open container or machine screen, prefer `mcmcp ui info --screenshot /tmp/gui.png` (cropped to GUI by default) so you get exact slot indices, widget coordinates, fluid amounts, AND visual confirmation in one call.

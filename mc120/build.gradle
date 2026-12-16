@@ -1,0 +1,67 @@
+plugins {
+    id 'dev.architectury.loom' version "${architectury_loom_version}" apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'dev.architectury.loom'
+
+    group = rootProject.maven_group
+    version = "${rootProject.mod_version}-${rootProject.minecraft_version}-${project.name}"
+
+    base {
+        archivesName = rootProject.archives_base_name
+    }
+
+    java {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        withSourcesJar()
+    }
+
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.architectury.dev/' }
+        maven { url = 'https://maven.creeperhost.net/' }
+        maven { url = 'https://maven.minecraftforge.net/' }
+    }
+
+    loom {
+        silentMojangMappingsLicense()
+    }
+
+    sourceSets {
+        main {
+            java {
+                srcDirs += [
+                    file('../../core/src/main/java'),
+                    file('../../mc-shared/src/main/java'),
+                    file('../common/src/main/java')
+                ]
+            }
+            resources {
+                srcDirs += [
+                    file('../common/src/main/resources')
+                ]
+            }
+        }
+    }
+
+    dependencies {
+        minecraft "com.mojang:minecraft:${rootProject.minecraft_version}"
+        mappings loom.officialMojangMappings()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.encoding = 'UTF-8'
+        options.release = 17
+    }
+
+    processResources {
+        inputs.property 'version', rootProject.mod_version
+        filesMatching(['fabric.mod.json', 'META-INF/mods.toml']) {
+            expand version: rootProject.mod_version
+        }
+    }
+}

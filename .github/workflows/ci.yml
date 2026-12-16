@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-core:
+    name: Core Java Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run core JUnit 5 tests
+        run: ./gradlew -p core test --no-daemon
+
+  test-cli:
+    name: Python CLI Tests (${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install CLI & test dependencies
+        working-directory: cli
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run pytest
+        working-directory: cli
+        run: pytest -q
+
+      - name: Build sdist/wheel & validate PyPI metadata
+        working-directory: cli
+        run: |
+          python -m build
+          twine check dist/*
+
+  build-mods:
+    name: Build ${{ matrix.name }}
+    needs: [test-core]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MC 1.21.1 (Fabric + NeoForge)
+            project: mc121
+            loaders: "fabric neoforge"
+          - name: MC 1.20.1 (Fabric + Forge)
+            project: mc120
+            loaders: "fabric forge"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build ${{ matrix.name }}
+        run: ./gradlew -p ${{ matrix.project }} build --no-daemon
+
+      - name: Collect release JARs
+        run: |
+          mkdir -p dist-ci
+          for loader in ${{ matrix.loaders }}; do
+            for f in "${{ matrix.project }}/${loader}/build/libs"/mc-mcp-bridge-*.jar; do
+              [[ -e "$f" ]] || continue
+              case "$f" in
+                *-sources.jar|*-dev.jar|*-dev-shadow.jar) continue ;;
+                *) cp -v "$f" dist-ci/ ;;
+              esac
+            done
+          done
+          ls -lh dist-ci/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.project }}-jars
+          path: dist-ci/*.jar
+          if-no-files-found: error
+          retention-days: 7
