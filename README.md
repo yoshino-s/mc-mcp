@@ -358,15 +358,19 @@ Built JARs are collected into `dist/`.
 
 ## Releases & Automated Publishing (GitHub Actions)
 
-### Workflows
+### Workflows & Release Channels
 
-- **`.github/workflows/ci.yml`**: Runs on every push/PR to `main` — executes Java core JUnit 5 tests, Python CLI pytest (3.10 & 3.12), `python -m build` + `twine check`, and builds all 4 MC 1.21.1 / 1.20.1 JARs.
-- **`.github/workflows/release.yml`**: Triggered automatically when pushing a version tag matching `v*` (e.g., `git tag v1.0.0 && git push origin v1.0.0`) or manually via **Actions -> Release -> Run workflow**.
-  1. Runs all Java & Python tests.
-  2. Stamps the tag version into all 4 mod JARs and the `mcmcp-cli` Python package.
-  3. Packages `mc-mcp-skills-<version>.tar.gz` / `.zip` and generates `SHA256SUMS.txt`.
-  4. Publishes a **GitHub Release** with all 4 JARs, CLI wheel/sdist, skills bundles, and auto-generated release notes.
-  5. Optionally publishes `mcmcp-cli` to **PyPI**, and all 4 JARs to **Modrinth** and **CurseForge** once configured.
+- **`.github/workflows/ci.yml`**: Runs on every push/PR to `main` — executes Java core JUnit 5 tests, Python CLI pytest (3.10 & 3.12), `python -m build` + `twine check`, and builds all 4 MC 1.21.1 / 1.20.1 JARs in parallel.
+- **`.github/workflows/release.yml`**: Triggered automatically when pushing a version tag matching `v*` or manually via **Actions -> Release -> Run workflow**.
+- **`.github/workflows/nightly.yml`**: Daily at `02:00 UTC` (or manual dispatch) — builds a rolling `nightly` GitHub Pre-release from `main` (never pollutes PyPI / Modrinth / CurseForge).
+
+| Channel | Tag Example | GitHub Releases | PyPI (`mcmcp-cli`) | Modrinth / CurseForge |
+|---|---|---|---|---|
+| **Stable** | `v1.0.0` | Latest Release (`prerelease: false`) | `1.0.0` (default `pip install`) | `release` |
+| **RC** | `v1.1.0-rc.1` | Pre-release | `1.1.0rc1` (`pip install --pre`) | `beta` |
+| **Beta** | `v1.1.0-beta.1` | Pre-release | `1.1.0b1` (`pip install --pre`) | `beta` |
+| **Alpha** | `v1.1.0-alpha.1` | Pre-release | `1.1.0a1` (`pip install --pre`) | `alpha` |
+| **Nightly** | `nightly` (rolling) | Rolling Pre-release | *(not published)* | *(not published)* |
 
 ### Triggering a Release
 

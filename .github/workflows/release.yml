@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build & publish (e.g. v1.0.0)"
+        description: "Release tag to build & publish (e.g. v1.0.0, v1.1.0-beta.1, v1.1.0-alpha.1)"
         required: true
         type: string
       publish_pypi:
@@ -39,6 +39,7 @@ jobs:
       pep440_version: ${{ steps.meta.outputs.pep440_version }}
       prerelease: ${{ steps.meta.outputs.prerelease }}
       release_type: ${{ steps.meta.outputs.release_type }}
+      channel: ${{ steps.meta.outputs.channel }}
     steps:
       - name: Compute version and channel
         id: meta
@@ -58,16 +59,22 @@ jobs:
 
           PRERELEASE="false"
           RELEASE_TYPE="release"
+          CHANNEL="stable"
           if [[ "${VERSION}" == *-* ]]; then
             PRERELEASE="true"
             if [[ "${VERSION}" == *alpha* ]]; then
               RELEASE_TYPE="alpha"
+              CHANNEL="alpha"
+            elif [[ "${VERSION}" == *rc* ]]; then
+              RELEASE_TYPE="beta"
+              CHANNEL="rc"
             else
               RELEASE_TYPE="beta"
+              CHANNEL="beta"
             fi
           fi
 
-          # Convert semver prerelease tags (e.g. 1.0.0-beta.1 -> 1.0.0b1) to PEP 440
+          # Convert semver prerelease tags (e.g. 1.0.0-alpha.1 -> 1.0.0a1, 1.0.0-beta.1 -> 1.0.0b1, 1.0.0-rc.1 -> 1.0.0rc1) to PEP 440
           PEP440_VERSION="$(python3 - "${VERSION}" <<'PY'
           import re, sys
           v = sys.argv[1]
@@ -89,41 +96,49 @@ jobs:
           echo "pep440_version=${PEP440_VERSION}" >> "$GITHUB_OUTPUT"
           echo "prerelease=${PRERELEASE}" >> "$GITHUB_OUTPUT"
           echo "release_type=${RELEASE_TYPE}" >> "$GITHUB_OUTPUT"
+          echo "channel=${CHANNEL}" >> "$GITHUB_OUTPUT"
 
   test:
     name: Run Core & CLI Tests
     needs: [prepare]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Run core unit tests
-        run: ./gradlew -p core test -Pmod_version=${{ needs.prepare.outputs.version }} --no-daemon
+        run: >-
+          ./gradlew -p core test
+          -Pmod_version=${{ needs.prepare.outputs.version }}
+          --init-script "${GITHUB_WORKSPACE}/.github/gradle/maven-mirror.init.gradle"
+          --parallel --no-daemon
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: cli/pyproject.toml
 
       - name: Run CLI tests
         working-directory: cli
         run: |
-          python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
           pytest -q
 
   build-mods:
     name: Build ${{ matrix.name }}
-    needs: [prepare, test]
+    needs: [prepare]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -136,19 +151,33 @@ jobs:
             project: mc120
             loaders: "fabric forge"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: Cache Architectury Loom remapped jars
+        uses: actions/cache@v6
+        with:
+          path: ${{ matrix.project }}/.gradle/loom-cache
+          key: loom-${{ runner.os }}-${{ matrix.project }}-${{ hashFiles(format('{0}/gradle.properties', matrix.project), format('{0}/**/build.gradle', matrix.project)) }}
+          restore-keys: |
+            loom-${{ runner.os }}-${{ matrix.project }}-
 
       - name: Build ${{ matrix.name }} (v${{ needs.prepare.outputs.version }})
-        run: ./gradlew -p ${{ matrix.project }} build -Pmod_version=${{ needs.prepare.outputs.version }} --no-daemon
+        run: >-
+          ./gradlew -p ${{ matrix.project }} remapJar
+          -Pmod_version=${{ needs.prepare.outputs.version }}
+          --init-script "${GITHUB_WORKSPACE}/.github/gradle/maven-mirror.init.gradle"
+          --parallel --no-daemon
 
       - name: Collect release JARs
         run: |
@@ -165,7 +194,7 @@ jobs:
           ls -lh dist-release/
 
       - name: Upload mod JARs
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jars-${{ matrix.project }}
           path: dist-release/*.jar
@@ -173,15 +202,19 @@ jobs:
 
   build-cli-and-skills:
     name: Build Python CLI & Skills Bundle
-    needs: [prepare, test]
+    needs: [prepare]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: cli/pyproject.toml
 
       - name: Stamp release version into CLI package
         env:
@@ -207,7 +240,7 @@ jobs:
       - name: Build & verify sdist and wheel
         working-directory: cli
         run: |
-          python -m pip install --upgrade pip build twine
+          python -m pip install build twine
           python -m build
           twine check dist/*
 
@@ -221,14 +254,14 @@ jobs:
           ls -lh skills-dist/
 
       - name: Upload CLI dist
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cli-dist
           path: cli/dist/*
           if-no-files-found: error
 
       - name: Upload Skills bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: skills-dist
           path: skills-dist/*
@@ -236,15 +269,17 @@ jobs:
 
   github-release:
     name: Create GitHub Release
-    needs: [prepare, build-mods, build-cli-and-skills]
+    needs: [prepare, test, build-mods, build-cli-and-skills]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
 
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: release-artifacts
 
@@ -259,14 +294,15 @@ jobs:
           ls -lh release-files/
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3.0.6
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: "MC MCP Bridge ${{ needs.prepare.outputs.tag }}"
           prerelease: ${{ needs.prepare.outputs.prerelease }}
+          make_latest: ${{ needs.prepare.outputs.prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
           body: |
-            ## MC MCP Bridge `${{ needs.prepare.outputs.tag }}`
+            ## MC MCP Bridge `${{ needs.prepare.outputs.tag }}` (${{ needs.prepare.outputs.channel }})
 
             ### Mod JARs (Client & Dedicated Server, Zero Hard Mod Dependencies)
             - **MC 1.21.x (NeoForge)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.21.1-neoforge.jar`
@@ -275,7 +311,7 @@ jobs:
             - **MC 1.20.x (Fabric / Quilt)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.20.1-fabric.jar`
 
             ### CLI & Agent Skills
-            - **Python CLI**: `uv tool install mcmcp-cli` or `pip install mcmcp-cli` (wheel & sdist also attached below)
+            - **Python CLI**: `uv tool install mcmcp-cli` or `pip install mcmcp-cli` (for pre-releases: `pip install --pre mcmcp-cli`)
             - **Agent Skills**: `mc-mcp-skills-${{ needs.prepare.outputs.version }}.tar.gz` / `.zip`
           files: release-files/*
 
@@ -293,7 +329,7 @@ jobs:
       id-token: write
     steps:
       - name: Download CLI dist
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: cli-dist
           path: dist/
@@ -331,7 +367,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download mod JARs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: jars
 
@@ -408,7 +444,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download mod JARs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: jars
 

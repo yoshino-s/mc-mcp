@@ -1,0 +1,212 @@
+name: Nightly Build
+
+on:
+  schedule:
+    # Daily at 02:00 UTC (10:00 Beijing time); skips if main has no new commits
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild even if main has not changed since last nightly"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: nightly-build
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check for New Commits
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      version: ${{ steps.check.outputs.version }}
+      pep440_version: ${{ steps.check.outputs.pep440_version }}
+      short_sha: ${{ steps.check.outputs.short_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Compare main HEAD with nightly tag
+        id: check
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          HEAD_SHA="$(git rev-parse HEAD)"
+          SHORT_SHA="$(git rev-parse --short=7 HEAD)"
+          DATE_STAMP="$(date -u +%Y%m%d)"
+          TIME_STAMP="$(date -u +%Y%m%d%H%M)"
+          NIGHTLY_SHA="$(git rev-parse -q --verify refs/tags/nightly 2>/dev/null || true)"
+
+          SHOULD_BUILD="true"
+          if [[ "${GITHUB_EVENT_NAME}" == "schedule" && -n "${NIGHTLY_SHA}" && "${NIGHTLY_SHA}" == "${HEAD_SHA}" ]]; then
+            SHOULD_BUILD="false"
+          fi
+          if [[ "${FORCE}" == "true" ]]; then
+            SHOULD_BUILD="true"
+          fi
+
+          echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
+          echo "version=0.0.0-nightly.${DATE_STAMP}.${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "pep440_version=0.0.0.dev${TIME_STAMP}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+  build-mods:
+    name: Nightly Build ${{ matrix.name }}
+    needs: [check]
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MC 1.21.1 (Fabric + NeoForge)
+            project: mc121
+            loaders: "fabric neoforge"
+          - name: MC 1.20.1 (Fabric + Forge)
+            project: mc120
+            loaders: "fabric forge"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: Cache Architectury Loom remapped jars
+        uses: actions/cache@v6
+        with:
+          path: ${{ matrix.project }}/.gradle/loom-cache
+          key: loom-${{ runner.os }}-${{ matrix.project }}-${{ hashFiles(format('{0}/gradle.properties', matrix.project), format('{0}/**/build.gradle', matrix.project)) }}
+          restore-keys: |
+            loom-${{ runner.os }}-${{ matrix.project }}-
+
+      - name: Build ${{ matrix.name }}
+        run: >-
+          ./gradlew -p ${{ matrix.project }} remapJar
+          -Pmod_version=${{ needs.check.outputs.version }}
+          --init-script "${GITHUB_WORKSPACE}/.github/gradle/maven-mirror.init.gradle"
+          --parallel --no-daemon
+
+      - name: Collect nightly JARs
+        run: |
+          mkdir -p dist-nightly
+          for loader in ${{ matrix.loaders }}; do
+            for f in "${{ matrix.project }}/${loader}/build/libs"/mc-mcp-bridge-*.jar; do
+              [[ -e "$f" ]] || continue
+              case "$f" in
+                *-sources.jar|*-dev.jar|*-dev-shadow.jar) continue ;;
+                *) cp -v "$f" dist-nightly/ ;;
+              esac
+            done
+          done
+
+      - name: Upload nightly mod JARs
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-jars-${{ matrix.project }}
+          path: dist-nightly/*.jar
+          if-no-files-found: error
+
+  build-cli-and-skills:
+    name: Nightly Python CLI & Skills
+    needs: [check]
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: cli/pyproject.toml
+
+      - name: Stamp nightly version & build CLI
+        env:
+          PEP440_VERSION: ${{ needs.check.outputs.pep440_version }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          ver = os.environ["PEP440_VERSION"]
+          p = Path("cli/pyproject.toml")
+          p.write_text(re.sub(r'^version\s*=\s*"[^"]+"', f'version = "{ver}"', p.read_text(), count=1, flags=re.M))
+          i = Path("cli/src/mcmcp_cli/__init__.py")
+          i.write_text(re.sub(r'^__version__\s*=\s*"[^"]+"', f'__version__ = "{ver}"', i.read_text(), count=1, flags=re.M))
+          PY
+          python -m pip install build
+          python -m build cli
+          mkdir -p skills-dist
+          tar -czf "skills-dist/mc-mcp-skills-${VERSION}.tar.gz" skills install-skills.sh
+
+      - name: Upload nightly CLI & Skills
+        uses: actions/upload-artifact@v7
+        with:
+          name: nightly-cli-skills
+          path: |
+            cli/dist/*
+            skills-dist/*
+          if-no-files-found: error
+
+  publish-nightly:
+    name: Update Rolling Nightly GitHub Pre-release
+    needs: [check, build-mods, build-cli-and-skills]
+    if: needs.check.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download nightly artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: nightly-artifacts
+
+      - name: Assemble nightly assets
+        run: |
+          mkdir -p release-files
+          cp nightly-artifacts/nightly-jars-mc121/*.jar release-files/
+          cp nightly-artifacts/nightly-jars-mc120/*.jar release-files/
+          cp nightly-artifacts/nightly-cli-skills/* release-files/
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          ls -lh release-files/
+
+      - name: Move nightly tag to HEAD and delete stale release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f nightly HEAD
+          git push origin refs/tags/nightly --force
+          gh release delete nightly --yes --cleanup-tag=false 2>/dev/null || true
+
+      - name: Publish rolling Nightly Pre-release
+        uses: softprops/action-gh-release@v3.0.6
+        with:
+          tag_name: nightly
+          name: "Nightly (${{ needs.check.outputs.version }})"
+          prerelease: true
+          make_latest: false
+          body: |
+            ## Rolling Nightly Build — `${{ needs.check.outputs.version }}`
+
+            Built from `main` commit `${{ github.sha }}`.
+
+            > ⚠️ **Development snapshot** — for testing upcoming features only. Nightly builds are published exclusively to this rolling GitHub Pre-release and are **not** uploaded to PyPI, Modrinth, or CurseForge.
+          files: release-files/*
