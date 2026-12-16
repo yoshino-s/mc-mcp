@@ -10,6 +10,7 @@ config="mcmcp.mixins.json"
 modId="mcmcp"
 version="${version}"
 displayName="MC MCP Bridge"
+logoFile="assets/mcmcp/icon.png"
 displayURL="https://github.com/yoshino-s/mc-mcp"
 authors="yoshino-s"
 description='''

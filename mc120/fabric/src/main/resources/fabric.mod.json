@@ -11,6 +11,7 @@
     "issues": "https://github.com/yoshino-s/mc-mcp/issues"
   },
   "license": "MIT",
+  "icon": "assets/mcmcp/icon.png",
   "environment": "*",
   "entrypoints": {
     "main": [

@@ -1,0 +1,202 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <!-- Full-bleed rich dark obsidian-slate canvas (no fake rounded corners so Modrinth/GitHub crop cleanly) -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A1322"/>
+      <stop offset="50%" stop-color="#101D33"/>
+      <stop offset="100%" stop-color="#08101C"/>
+    </linearGradient>
+
+    <!-- Soft dual-tone backglow (Emerald left, Cyan right) -->
+    <radialGradient id="haloLeft" cx="35%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#1BD96A" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#1BD96A" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haloRight" cx="67%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Cube shell faces -->
+    <linearGradient id="topGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#264060"/>
+      <stop offset="100%" stop-color="#162942"/>
+    </linearGradient>
+    <linearGradient id="leftGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#16263D"/>
+      <stop offset="100%" stop-color="#0C1728"/>
+    </linearGradient>
+    <linearGradient id="rightGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1D3350"/>
+      <stop offset="100%" stop-color="#112036"/>
+    </linearGradient>
+
+    <!-- Recessed bay gradients -->
+    <linearGradient id="topBayGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0C192B"/>
+      <stop offset="100%" stop-color="#132A45"/>
+    </linearGradient>
+    <linearGradient id="leftBayGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#081220"/>
+      <stop offset="100%" stop-color="#0E2034"/>
+    </linearGradient>
+    <linearGradient id="rightBayGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A1627"/>
+      <stop offset="100%" stop-color="#112740"/>
+    </linearGradient>
+
+    <!-- Brand Emerald -> Teal -> Cyan gradients -->
+    <linearGradient id="bridgeGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#1BD96A"/>
+      <stop offset="50%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="bridgeVert" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="50%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="emeraldGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+    <linearGradient id="amberGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FCD34D"/>
+      <stop offset="100%" stop-color="#F97316"/>
+    </linearGradient>
+    <linearGradient id="rimStroke" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6EE7B7" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#0EA5E9" stop-opacity="0.55"/>
+    </linearGradient>
+
+    <!-- Glow & Drop Shadow Filters -->
+    <filter id="glowCore" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="9" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="glowSoft" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="cubeShadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="20" stdDeviation="18" flood-color="#020617" flood-opacity="0.80"/>
+    </filter>
+
+    <!-- Subtle Minecraft pixel grid background -->
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#94A3B8" stroke-opacity="0.055" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Full-bleed Square Background -->
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect width="512" height="512" fill="url(#grid)"/>
+  <rect width="512" height="512" fill="url(#haloLeft)"/>
+  <rect width="512" height="512" fill="url(#haloRight)"/>
+
+  <!-- MAIN ISOMETRIC VOXEL BRIDGE CUBE -->
+  <g filter="url(#cubeShadow)">
+    <!-- Outer 3 Faces -->
+    <polygon points="93.19,166.00 256.00,260.00 256.00,448.00 93.19,354.00" fill="url(#leftGrad)" stroke="#1E3552" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="256.00,260.00 418.81,166.00 418.81,354.00 256.00,448.00" fill="url(#rightGrad)" stroke="#234063" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="256.00,72.00 418.81,166.00 256.00,260.00 93.19,166.00" fill="url(#topGrad)" stroke="#2C4F78" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- Command-Block Recessed Bays -->
+    <polygon points="114.35,202.66 234.83,272.22 234.83,411.34 114.35,341.78" fill="url(#leftBayGrad)" stroke="#1BD96A" stroke-opacity="0.52" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="277.17,272.22 397.65,202.66 397.65,341.78 277.17,411.34" fill="url(#rightBayGrad)" stroke="#38BDF8" stroke-opacity="0.56" stroke-width="2.5" stroke-linejoin="round"/>
+    <polygon points="256.00,96.44 376.48,166.00 256.00,235.56 135.52,166.00" fill="url(#topBayGrad)" stroke="url(#bridgeGrad)" stroke-opacity="0.72" stroke-width="2.6" stroke-linejoin="round"/>
+
+    <!-- LEFT FACE: Minecraft Emerald Voxel Matrix + Redstone Accent -->
+    <g>
+      <polygon points="129.33,285.00 146.59,294.97 146.59,314.90 129.33,304.93" fill="#12263C" fill-opacity="0.62"/><polygon points="129.33,256.80 146.59,266.77 146.59,286.70 129.33,276.73" fill="#12263C" fill-opacity="0.62"/><polygon points="129.33,228.60 146.59,238.57 146.59,258.50 129.33,248.53" fill="#12263C" fill-opacity="0.62"/><polygon points="153.75,327.30 171.01,337.27 171.01,357.20 153.75,347.23" fill="#12263C" fill-opacity="0.62"/><polygon points="153.75,299.10 171.01,309.07 171.01,329.00 153.75,319.03" fill="#12263C" fill-opacity="0.62"/><polygon points="153.75,270.90 171.01,280.87 171.01,300.80 153.75,290.83" fill="#12263C" fill-opacity="0.62"/><polygon points="153.75,242.70 171.01,252.67 171.01,272.60 153.75,262.63" fill="#12263C" fill-opacity="0.62"/><polygon points="178.18,341.40 195.43,351.37 195.43,371.30 178.18,361.33" fill="#12263C" fill-opacity="0.62"/><polygon points="178.18,313.20 195.43,323.17 195.43,343.10 178.18,333.13" fill="#12263C" fill-opacity="0.62"/><polygon points="178.18,285.00 195.43,294.97 195.43,314.90 178.18,304.93" fill="#12263C" fill-opacity="0.62"/><polygon points="178.18,256.80 195.43,266.77 195.43,286.70 178.18,276.73" fill="#12263C" fill-opacity="0.62"/><polygon points="202.60,355.50 219.86,365.47 219.86,385.40 202.60,375.43" fill="#12263C" fill-opacity="0.62"/><polygon points="202.60,327.30 219.86,337.27 219.86,357.20 202.60,347.23" fill="#12263C" fill-opacity="0.62"/><polygon points="202.60,299.10 219.86,309.07 219.86,329.00 202.60,319.03" fill="#12263C" fill-opacity="0.62"/><polygon points="202.60,270.90 219.86,280.87 219.86,300.80 202.60,290.83" fill="#12263C" fill-opacity="0.62"/>
+      <polygon points="153.75,270.90 171.01,280.87 171.01,300.80 153.75,290.83" fill="url(#emeraldGrad)" fill-opacity="0.22" stroke="#1BD96A" stroke-opacity="0.48" stroke-width="1.4"/><polygon points="178.18,285.00 195.43,294.97 195.43,314.90 178.18,304.93" fill="url(#emeraldGrad)" fill-opacity="0.22" stroke="#1BD96A" stroke-opacity="0.48" stroke-width="1.4"/><polygon points="178.18,313.20 195.43,323.17 195.43,343.10 178.18,333.13" fill="url(#emeraldGrad)" fill-opacity="0.22" stroke="#1BD96A" stroke-opacity="0.48" stroke-width="1.4"/><polygon points="202.60,299.10 219.86,309.07 219.86,329.00 202.60,319.03" fill="url(#emeraldGrad)" fill-opacity="0.22" stroke="#1BD96A" stroke-opacity="0.48" stroke-width="1.4"/>
+      <!-- Clean dedicated Redstone-Amber accent voxel at bottom-left -->
+      <polygon points="129.33,313.20 146.59,323.17 146.59,343.10 129.33,333.13" fill="url(#amberGrad)" fill-opacity="0.95" filter="url(#glowSoft)"/>
+
+      <!-- Glowing Emerald Circuit Traces -->
+      <g fill="none" stroke="#1BD96A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowSoft)">
+        <path d="M 135.52,243.08 L 177.85,267.52 L 203.90,297.60 L 256.00,327.68"/>
+        <path d="M 177.85,267.52 L 177.85,308.88 L 148.54,291.96"/>
+        <path d="M 166.45,336.14 L 203.90,357.76 L 256.00,387.84"/>
+      </g>
+      <g fill="none" stroke="#DCFCE7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 135.52,243.08 L 177.85,267.52 L 203.90,297.60 L 256.00,327.68"/>
+        <path d="M 177.85,267.52 L 177.85,308.88 L 148.54,291.96"/>
+        <path d="M 166.45,336.14 L 203.90,357.76 L 256.00,387.84"/>
+      </g>
+
+      <!-- Left Terminal Nodes -->
+      <circle cx="135.52" cy="243.08" r="9.0" fill="#1BD96A" stroke="#F0FDF4" stroke-width="2.6" filter="url(#glowSoft)"/>
+      <circle cx="148.54" cy="291.96" r="7.5" fill="#34D399" stroke="#ECFDF5" stroke-width="2.2" filter="url(#glowSoft)"/>
+      <circle cx="166.45" cy="336.14" r="8.2" fill="#1BD96A" stroke="#F0FDF4" stroke-width="2.4" filter="url(#glowSoft)"/>
+    </g>
+
+    <!-- RIGHT FACE: AI / MCP Protocol Neural Traces in Electric Cyan -->
+    <g>
+      <polygon points="292.14,365.47 309.40,355.50 309.40,375.43 292.14,385.40" fill="#132A45" fill-opacity="0.42"/><polygon points="292.14,337.27 309.40,327.30 309.40,347.23 292.14,357.20" fill="#132A45" fill-opacity="0.42"/><polygon points="292.14,309.07 309.40,299.10 309.40,319.03 292.14,329.00" fill="#132A45" fill-opacity="0.42"/><polygon points="292.14,280.87 309.40,270.90 309.40,290.83 292.14,300.80" fill="#132A45" fill-opacity="0.42"/><polygon points="316.57,351.37 333.82,341.40 333.82,361.33 316.57,371.30" fill="#132A45" fill-opacity="0.42"/><polygon points="316.57,323.17 333.82,313.20 333.82,333.13 316.57,343.10" fill="#132A45" fill-opacity="0.42"/><polygon points="316.57,294.97 333.82,285.00 333.82,304.93 316.57,314.90" fill="#132A45" fill-opacity="0.42"/><polygon points="316.57,266.77 333.82,256.80 333.82,276.73 316.57,286.70" fill="#132A45" fill-opacity="0.42"/><polygon points="340.99,337.27 358.25,327.30 358.25,347.23 340.99,357.20" fill="#132A45" fill-opacity="0.42"/><polygon points="340.99,309.07 358.25,299.10 358.25,319.03 340.99,329.00" fill="#132A45" fill-opacity="0.42"/><polygon points="340.99,280.87 358.25,270.90 358.25,290.83 340.99,300.80" fill="#132A45" fill-opacity="0.42"/><polygon points="340.99,252.67 358.25,242.70 358.25,262.63 340.99,272.60" fill="#132A45" fill-opacity="0.42"/><polygon points="365.41,323.17 382.67,313.20 382.67,333.13 365.41,343.10" fill="#132A45" fill-opacity="0.42"/><polygon points="365.41,294.97 382.67,285.00 382.67,304.93 365.41,314.90" fill="#132A45" fill-opacity="0.42"/><polygon points="365.41,266.77 382.67,256.80 382.67,276.73 365.41,286.70" fill="#132A45" fill-opacity="0.42"/><polygon points="365.41,238.57 382.67,228.60 382.67,248.53 365.41,258.50" fill="#132A45" fill-opacity="0.42"/>
+
+      <g fill="none" stroke="#38BDF8" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowSoft)">
+        <path d="M 256.00,327.68 L 308.10,297.60 L 337.41,261.88 L 376.48,239.32"/>
+        <path d="M 308.10,297.60 L 337.41,310.76 L 376.48,288.20"/>
+        <path d="M 256.00,387.84 L 314.61,354.00 L 337.41,355.88 L 373.23,335.20"/>
+      </g>
+      <g fill="none" stroke="#E0F2FE" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 256.00,327.68 L 308.10,297.60 L 337.41,261.88 L 376.48,239.32"/>
+        <path d="M 308.10,297.60 L 337.41,310.76 L 376.48,288.20"/>
+        <path d="M 256.00,387.84 L 314.61,354.00 L 337.41,355.88 L 373.23,335.20"/>
+      </g>
+
+      <!-- Right Terminal AI Nodes -->
+      <circle cx="376.48" cy="239.32" r="9.0" fill="#38BDF8" stroke="#F0F9FF" stroke-width="2.6" filter="url(#glowSoft)"/>
+      <circle cx="376.48" cy="288.20" r="8.2" fill="#38BDF8" stroke="#F0F9FF" stroke-width="2.4" filter="url(#glowSoft)"/>
+      <circle cx="373.23" cy="335.20" r="7.5" fill="#2DD4BF" stroke="#F0FDFA" stroke-width="2.2" filter="url(#glowSoft)"/>
+      <circle cx="308.10" cy="297.60" r="6.2" fill="#7DD3FC" stroke="#FFFFFF" stroke-width="1.8" />
+    </g>
+
+    <!-- TOP FACE: Iconic Isometric Command-Block MCP Core -->
+    <g>
+      <!-- 4 Corner Voxel Pins -->
+      <polygon points="256.00,106.78 273.91,117.12 256.00,127.46 238.09,117.12" fill="#34D399" fill-opacity="0.45" stroke="#34D399" stroke-opacity="0.8" stroke-width="1.4"/><polygon points="340.66,155.66 358.57,166.00 340.66,176.34 322.75,166.00" fill="#38BDF8" fill-opacity="0.45" stroke="#38BDF8" stroke-opacity="0.8" stroke-width="1.4"/><polygon points="171.34,155.66 189.25,166.00 171.34,176.34 153.43,166.00" fill="#1BD96A" fill-opacity="0.45" stroke="#1BD96A" stroke-opacity="0.8" stroke-width="1.4"/><polygon points="256.00,204.54 273.91,214.88 256.00,225.22 238.09,214.88" fill="#38BDF8" fill-opacity="0.45" stroke="#38BDF8" stroke-opacity="0.8" stroke-width="1.4"/>
+
+      <!-- 4-Way Energy Bus Conduits -->
+      <g fill="none" stroke-width="7" stroke-linecap="round" filter="url(#glowSoft)">
+        <path d="M 221.81,185.74 L 190.87,203.60" stroke="#1BD96A"/>
+        <path d="M 290.19,185.74 L 321.13,203.60" stroke="#38BDF8"/>
+        <path d="M 221.81,146.26 L 199.02,133.10" stroke="#1BD96A" stroke-opacity="0.72"/>
+        <path d="M 290.19,146.26 L 312.98,133.10" stroke="#38BDF8" stroke-opacity="0.72"/>
+      </g>
+      <g fill="none" stroke="#F0FDFA" stroke-width="2.2" stroke-linecap="round">
+        <path d="M 221.81,185.74 L 190.87,203.60"/>
+        <path d="M 290.19,185.74 L 321.13,203.60"/>
+      </g>
+
+      <!-- Concentric Isometric Command-Block Core -->
+      <polygon points="256.00,126.52 324.38,166.00 256.00,205.48 187.62,166.00" fill="#0D263B" fill-opacity="0.92" stroke="url(#bridgeGrad)" stroke-width="5.5" stroke-linejoin="round" filter="url(#glowSoft)"/>
+      <polygon points="256.00,141.56 298.33,166.00 256.00,190.44 213.67,166.00" fill="url(#bridgeGrad)" fill-opacity="0.38" stroke="#E0F2FE" stroke-width="2.4" stroke-linejoin="round"/>
+      <polygon points="256.00,153.78 277.17,166.00 256.00,178.22 234.83,166.00" fill="#FFFFFF" filter="url(#glowCore)"/>
+
+      <!-- Front-Left (MC) & Front-Right (AI) Port Nodes on Top Face -->
+      <circle cx="192.50" cy="202.66" r="7.5" fill="#1BD96A" stroke="#F0FDF4" stroke-width="2.4" filter="url(#glowSoft)"/>
+      <circle cx="319.50" cy="202.66" r="7.5" fill="#38BDF8" stroke="#F0F9FF" stroke-width="2.4" filter="url(#glowSoft)"/>
+    </g>
+
+    <!-- FRONT VERTICAL BRIDGE SPINE (seals & bridges Left MC <-> Right AI) -->
+    <path d="M 256.00,278.80 L 256.00,421.68" fill="none" stroke="url(#bridgeVert)" stroke-width="6.5" stroke-linecap="round" filter="url(#glowSoft)"/>
+    <path d="M 256.00,278.80 L 256.00,421.68" fill="none" stroke="#F8FAFC" stroke-opacity="0.92" stroke-width="2.2" stroke-linecap="round"/>
+
+    <!-- Glowing Bridge Relay Junctions on Front Spine -->
+    <circle cx="256.00" cy="327.68" r="8.5" fill="#2DD4BF" stroke="#FFFFFF" stroke-width="2.6" filter="url(#glowSoft)"/>
+    <circle cx="256.00" cy="387.84" r="7.8" fill="#2DD4BF" stroke="#FFFFFF" stroke-width="2.4" filter="url(#glowSoft)"/>
+
+    <!-- Crisp Outer Silhouette Rim & Top Y-Edge Bevel -->
+    <polygon points="256.00,72.00 418.81,166.00 418.81,354.00 256.00,448.00 93.19,354.00 93.19,166.00" fill="none" stroke="url(#rimStroke)" stroke-width="3.6" stroke-linejoin="round"/>
+    <path d="M 93.19,166.00 L 256.00,260.00 L 418.81,166.00" fill="none" stroke="#E0F2FE" stroke-opacity="0.72" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

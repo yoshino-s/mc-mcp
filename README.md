@@ -1,9 +1,14 @@
+<p align="center">
+  <img src="assets/logo.png" alt="MC MCP Bridge Logo" width="144" />
+</p>
+
 # MC MCP Bridge (`mc-mcp`)
 
 [![CI](https://github.com/yoshino-s/mc-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/yoshino-s/mc-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yoshino-s/mc-mcp?include_prereleases)](https://github.com/yoshino-s/mc-mcp/releases)
+[![Modrinth](https://img.shields.io/badge/Modrinth-mc--mcp-1BD96A?logo=modrinth&logoColor=white)](https://modrinth.com/mod/mc-mcp)
+[![PyPI](https://img.shields.io/badge/PyPI-mcmcp--cli-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/mcmcp-cli/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python CLI](https://img.shields.io/badge/PyPI-mcmcp--cli-3775A9)](https://pypi.org/project/mcmcp-cli/)
 
 A cross-loader, cross-version Minecraft mod + stateless auto-discovering CLI (`mcmcp`) + Agent Skills suite that embeds a lightweight **Model Context Protocol (MCP) Streamable HTTP server** directly inside Minecraft (**Client & Dedicated Server**).
 
