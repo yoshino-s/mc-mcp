@@ -3,6 +3,7 @@ package dev.mcmcp.core.bridge;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
 
@@ -24,6 +25,8 @@ public interface GameBridge {
     boolean isInWorld();
     boolean isModLoaded(String modId);
     List<ModInfo> getLoadedMods();
+    default Path getConfigDir() { return null; }
+    default Path getServerConfigDir() { return null; }
 
     // --- Thread Dispatch ---
     <T> T runOnMainThread(Callable<T> task) throws Exception;
@@ -52,8 +55,19 @@ public interface GameBridge {
         return takeScreenshot(maxWidth, maxHeight, savePath);
     }
 
-    // --- World, Block, Item, Player, Entities, Machines ---
+    // --- World, Dimensions, Biomes, Structures, Block, Item, Player, Entities, Machines ---
     JsonObject getWorldInfo() throws Exception;
+    default JsonObject listDimensions(String filter) throws Exception {
+        throw new UnsupportedOperationException("listDimensions not implemented");
+    }
+    default JsonObject locateBiome(String biome, String dimension, Integer x, Integer y, Integer z,
+                                   int radius, int horizontalStep, int verticalStep, boolean listOnly) throws Exception {
+        throw new UnsupportedOperationException("locateBiome not implemented");
+    }
+    default JsonObject locateStructure(String structure, String dimension, Integer x, Integer y, Integer z,
+                                       int radiusChunks, boolean skipExplored, boolean listOnly) throws Exception {
+        throw new UnsupportedOperationException("locateStructure not implemented");
+    }
     JsonObject getBlockInfo(Integer x, Integer y, Integer z, boolean useTargeted, boolean includeNbt) throws Exception;
     default JsonObject inspectMachine(Integer x, Integer y, Integer z, String side, boolean fromOpenUi) throws Exception {
         return getBlockInfo(x, y, z, x == null || y == null || z == null, true);
@@ -67,21 +81,65 @@ public interface GameBridge {
 
     // --- Gameplay Actions ---
     JsonObject executeCommand(String command) throws Exception;
+    default JsonObject executeCommand(String command, String dimension, Double x, Double y, Double z,
+                                      boolean asClient, boolean asConsole) throws Exception {
+        return executeCommand(command);
+    }
     JsonObject sendChat(String message) throws Exception;
     JsonObject playerLook(Double yaw, Double pitch, Double targetX, Double targetY, Double targetZ) throws Exception;
+    default JsonObject playerLook(Double yaw, Double pitch, Double deltaYaw, Double deltaPitch,
+                                  Double targetX, Double targetY, Double targetZ, Integer entityId) throws Exception {
+        return playerLook(yaw, pitch, targetX, targetY, targetZ);
+    }
     JsonObject playerMove(boolean forward, boolean backward, boolean left, boolean right, boolean jump, boolean sneak, boolean sprint, int durationTicks) throws Exception;
     JsonObject selectHotbar(int slot) throws Exception;
     JsonObject interactBlock(int x, int y, int z, String face, String hand, boolean lookAt) throws Exception;
+    default JsonObject interactBlock(Integer x, Integer y, Integer z, String face, String hand, boolean lookAt, boolean sneak) throws Exception {
+        if (x == null || y == null || z == null) {
+            throw new IllegalArgumentException("Coordinates (x, y, z) are required.");
+        }
+        return interactBlock(x, y, z, face, hand, lookAt);
+    }
+    default JsonObject clickBlock(Integer x, Integer y, Integer z, String button, String face, String hand,
+                                  boolean sneak, boolean lookAt, int holdTicks) throws Exception {
+        if ("left".equalsIgnoreCase(button)) {
+            return attack(null, x, y, z, face, sneak, lookAt);
+        }
+        return interactBlock(x, y, z, face, hand, lookAt, sneak);
+    }
     JsonObject interactEntity(int entityId, String hand) throws Exception;
+    default JsonObject interactEntity(int entityId, String hand, boolean sneak, boolean lookAt) throws Exception {
+        return interactEntity(entityId, hand);
+    }
     JsonObject useItem(String hand) throws Exception;
+    default JsonObject useItem(String hand, String button, boolean sneak, String targetType,
+                               Integer x, Integer y, Integer z, String face, Integer entityId,
+                               boolean lookAt, int holdTicks) throws Exception {
+        return useItem(hand);
+    }
     JsonObject attack(Integer entityId) throws Exception;
+    default JsonObject attack(Integer entityId, Integer x, Integer y, Integer z, String face,
+                              boolean sneak, boolean lookAt) throws Exception {
+        return attack(entityId);
+    }
     JsonObject dropItem(boolean all) throws Exception;
+    default JsonObject openUi(String type, Integer x, Integer y, Integer z, Integer entityId,
+                              String face, String hand, boolean sneak) throws Exception {
+        if (x != null && y != null && z != null) {
+            return interactBlock(x, y, z, face, hand, true, sneak);
+        }
+        throw new UnsupportedOperationException("openUi not implemented");
+    }
 
     // --- UI Info & UI Manipulation ---
     JsonObject getUiInfo(boolean includeEmptySlots) throws Exception;
     JsonObject uiClick(Double x, Double y, Integer widgetIndex, String widgetText, int button, boolean doubleClick) throws Exception;
     default JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText, int button, boolean doubleClick) throws Exception {
         return uiClick(x, y, widgetIndex, widgetText, button, doubleClick);
+    }
+    default JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText,
+                               int button, boolean doubleClick, boolean shift, boolean ctrl, boolean alt) throws Exception {
+        return uiClick(x, y, widgetIndex, slotIndex, widgetText, button, doubleClick);
     }
     default JsonObject uiHover(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText) throws Exception {
         throw new UnsupportedOperationException("uiHover not implemented");
@@ -94,6 +152,9 @@ public interface GameBridge {
     JsonObject uiTypeText(String text, Integer widgetIndex, boolean clearFirst, boolean submit) throws Exception;
     JsonObject uiKeyPress(String key, Integer keyCode, boolean shift, boolean ctrl, boolean alt) throws Exception;
     JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY) throws Exception;
+    default JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY, boolean shift, boolean ctrl, boolean alt) throws Exception {
+        return uiScroll(x, y, deltaX, deltaY);
+    }
     JsonObject uiClose() throws Exception;
 
     default JsonArray getLoadedModsJson(String filter) {

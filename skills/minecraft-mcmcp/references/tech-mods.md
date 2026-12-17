@@ -66,8 +66,15 @@ Reads: Machine FE energy & max usage, capacitor installation & base level, per-f
 ### Pipez (`pipez`)
 ```bash
 mcmcp machine pipez [-x X -y Y -z Z]
+mcmcp machine pipez-network [-x X -y Y -z Z --limit 64]
 ```
-Reads: Pipe types (`Item`/`Fluid`/`Energy`/`Gas`/`Universal`), redstone power state, per-side extracting & disconnected flags, installed upgrade tier & stack, redstone mode, distribution mode, filter mode, filter entries, and cached network connections.
+Reads: Pipe types (`Item`/`Fluid`/`Energy`/`Gas`/`Universal`), redstone power state, per-side extracting & disconnected flags, installed upgrade tier & stack, effective transfer rates & tick interval, redstone/distribution/filter modes, whitelist/blacklist filter entries (items, tags, NBT, exact/mod/tag), cached network connections, and full BFS contiguous pipe network scan (extracting faces + connected endpoint blocks).
+
+### Extended Crafting (`extendedcrafting`)
+```bash
+mcmcp machine extcraft [-x X -y Y -z Z]
+```
+Reads: 3x3 / 5x5 / 7x7 / 9x9 Crafting Tables & Auto Tables (tier, grid items, FE energy, progress, `recipe_storage` saved recipes & selected slot, `is_running`), Crafting Core + nearby Pedestals (combination crafting progress, FE cost/rate, pedestal items), Quantum Compressor (material input count/target, catalyst, FE, ejecting/input-limit), and Ender Crafter / Flux Crafter (progress, nearby alternators/power, active recipe).
 
 ### Create / 机械动力 (`create`)
 ```bash
@@ -102,14 +109,50 @@ Reads: Energy Core (tier 1..8, OP/FE stored/capacity, transfer rate, `structure_
 ### Modern Industrialization (`modern_industrialization`)
 ```bash
 mcmcp machine mi [-x X -y Y -z Z]
+mcmcp machine mi-scan [-x X -y Y -z Z -r 16 --limit 50]
 ```
-Reads: EU tier & energy buffer, active state, multiblock `multiblock_formed` shape validity, `crafter` progress/EU-per-tick/overclock efficiency ticks, redstone control, and fluid slots.
+Reads: EU tier & energy buffer, active state, multiblock `multiblock_formed` shape validity, `crafter` progress/EU-per-tick/overclock efficiency ticks, installed upgrades, orientation & auto-extract, redstone control, nuclear reactor telemetry, barrel/tank/pipe buffers, and area scan of nearby MI machines.
 
-### Industrial Foregoing (`industrialforegoing`)
+### Immersive Engineering / 沉浸工艺 (`immersiveengineering`)
+```bash
+mcmcp machine ie [-x X -y Y -z Z]
+mcmcp machine ie-wires [-x X -y Y -z Z]
+```
+Reads: IE multiblocks from master OR any dummy block (Crusher, Arc Furnace, Metal Press, Diesel Generator, Refinery, Squeezer, Fermenter, Mixer, Assembler, Coke Oven, Blast Furnace, Tank, Silo, Excavator), Capacitors (energy & 6-face IO config), Wire Connectors/Relays, Core Samples, and `GlobalWireNetwork` live topology/connections.
+
+### Functional Storage (`functionalstorage`)
+```bash
+mcmcp machine fs [-x X -y Y -z Z]
+mcmcp machine fs-controller [-x X -y Y -z Z --query STR --limit 100]
+```
+Reads: Drawers (1x1/1x2/2x2, Compacting, Fluid, Ender, Armory, Framed), Storage Controllers & Extensions — stored items/fluids with exact counts & capacities, lock/void/creative flags, storage multiplier, priority, ender frequency, installed storage/utility upgrades, and searchable Controller-wide aggregated inventory.
+
+### Astral Sorcery / 星辉魔法 (`astralsorcery`)
+```bash
+mcmcp machine astral [-x X -y Y -z Z]
+mcmcp machine astral-progress
+```
+Reads: Altars, Lightwells, Attunement Altars, Infusers, Chalices, Collector/Focus Crystals, Lenses, Prisms, Celestial Gateways, Tree Beacons, Cave Illuminators (tier, starlight/lumen, active recipe, constellation, liquid starlight, crystal attributes) AND player research tier, attuned/known constellations, perk level/exp, and Astral Tome knowledge.
+
+### Industrial Foregoing / 工业先锋 (`industrialforegoing`)
 ```bash
 mcmcp machine if [-x X -y Y -z Z]
+mcmcp machine if-mycelial [--owner-uuid UUID]
 ```
-Reads: FE energy, Titanium multi-fluid tanks, work/progress bars, installed speed/efficiency/processing/range addons, redstone mode, and working range.
+Reads: FE energy, Titanium multi-fluid tanks, work/progress bars, installed speed/efficiency/processing/range addons, redstone mode & `shouldWork`, working area, laser depth/lenses, AND Mycelial Generator network status for Mycelial Reactor.
+
+### Useless Mod / 无用之物 (`useless_mod`) & Useless Stretcher / 无用担架 (`useless_stretcher`)
+```bash
+mcmcp useless machine [-x X -y Y -z Z]
+mcmcp useless wand-inspect [--slot auto|mainhand|offhand|0..35]
+mcmcp useless wand-config [--mode NAME --enabled|--disabled] [--modes JSON] [--enchant silk_touch|fortune] [--tool-type MODE] [--wand-core default|angel|destruction]
+mcmcp useless wand-action <teleport|summon_lightning|kill_aura_pulse|refresh_enchantments|use_on_block|use_on_entity> [-x X -y Y -z Z --entity-id ID --sneak]
+mcmcp stretcher machine [-x X -y Y -z Z]
+mcmcp stretcher staff-inspect [--slot auto] [--no-range-fields]
+mcmcp stretcher staff-config [--speed N] [--mode normal|permanent|permanent_no_throttle] [--time-acceleration] [--phase] [--radiation-protection] [--fluid-collect --fluid-radius R --fluid-rate N] [k=v ...]
+mcmcp stretcher staff-action <accelerate_block|accelerate_entity|accelerate_time|fluid_collect_tick|mark_apotheosis_table|set_apotheosis_tier|list_range_fields|toggle_range_field|rename_range_field> [...]
+```
+Reads & operates: Useless Mod machines (Advanced Alloy Furnace, Ore Generator, Thermostat, Creator Doll), carried **造化杖 (`EndlessBeafItem`)** with all 33 modes, enchantment/tool-type/wand-core settings & direct actions, PLUS Useless Stretcher machines (Omniversal Myriad, TwoI Doll Display) and carried extended **WondrousStaffItem** (speed gear, acceleration mode, phase, radiation protection, fluid collection, Apotheosis table marking/tiers, and `RangeAccelerationSavedData` range fields).
 
 ### PneumaticCraft: Repressurized (`pneumaticcraft`)
 ```bash
@@ -129,11 +172,31 @@ mcmcp machine flux [-x X -y Y -z Z]
 ```
 Reads: Device type (Plug/Point/Controller/Storage), connected network ID & name, priority, transfer limit, surge/bypass flags, buffer, transfer rate, and network-wide total energy & plug/point/storage counts.
 
-### Ars Nouveau (`ars_nouveau`)
+### Ars Nouveau / 新生魔艺 (`ars_nouveau`)
 ```bash
 mcmcp machine ars [-x X -y Y -z Z]
+mcmcp machine ars-magic [--known-glyphs]
 ```
-Reads: Source stored/capacity/transfer rate, relay `linked_to`/`linked_from` coordinates, Enchanting Apparatus / Imbuement Chamber crafting progress, and held item.
+Reads: Source stored/capacity/transfer rate, relay/splitter `linked_to`/`linked_from` coordinates, Enchanting Apparatus / Imbuement Chamber crafting progress & nearby Pedestal items, Ritual Brazier active ritual & consumed items, Spell Turret / Rune spell glyphs, AND player mana/max_mana/regen/book_tier, Spellbook spell slots/names/glyph recipes, and unlocked glyphs.
+
+### Iron's Spells 'n Spellbooks / 铁魔法 (`irons_spellbooks`)
+```bash
+mcmcp machine irons [-x X -y Y -z Z]
+mcmcp machine irons-magic [--no-scrolls]
+```
+Reads: Player mana & max mana, magic attributes (`spell_power`, `cooldown_reduction`, `cast_time_reduction`, `mana_regen`, `spell_resist`, `summon_damage`, school spell powers), active spell cooldowns & recasts, equipped Spellbook slots/spells/levels, carried scrolls/staves, AND Alchemist Cauldron fluid/heat/contents, Scroll Forge, Inscription Table, Arcane Anvil, and Pedestal blocks.
+
+### Sophisticated Storage / 精妙存储 (`sophisticatedstorage`)
+```bash
+mcmcp machine sophstorage [-x X -y Y -z Z --search QUERY --limit 100]
+```
+Reads: Sophisticated Chests, Barrels, Limited Barrels, Shulker Boxes, and Storage Controllers — stack multiplier, total/used/empty slot counts, aggregated stored items (searchable), memorized/locked slots, installed upgrades (Stack, Magnet, Pickup, Filter, Void, Smelting, Compacting, Tank, Battery, Feeding, Compression, etc.) with enabled/disabled state, tank fluids, battery FE, and Storage Controller linked-block count & bounds.
+
+### Sophisticated Backpacks / [SBP] 精妙背包 (`sophisticatedbackpacks`)
+```bash
+mcmcp machine sbp [-x X -y Y -z Z --search QUERY --limit 100 --placed-only]
+```
+Reads: Equipped and carried backpacks across Curios/Trinkets back slots, armor chest slot, mainhand/offhand, and player inventory, PLUS placed backpack blocks in-world — backpack tier/UUID, stack multiplier, slot utilization, searchable stored items, installed upgrades (enabled/disabled), tank fluids, battery FE, and memorized slots.
 
 ### Productive Bees (`productivebees`)
 ```bash
@@ -182,7 +245,7 @@ mcmcp ae2 neoeco-overview [--limit 100]
 Reads: ECO Computation/Storage/Crafting multiblocks, Integrated & Large Integrated Working Stations (heat/max heat, active cooling, overclock, coolant fluid tanks, FE energy, progress), Pattern Push Diagnostics (`ECOPatternPushDiagnostics`), and network-wide ECO crafting planner settings (cycle planning, lite crafting / ignore substitutions, fuzzy IDs).
 
 ### Universal 5-Layer Fallback for ANY Unlisted Mod (All 400+ ATM10 Mods & Beyond)
-Even when a mod is NOT in the 29 dedicated integrations (e.g., Mystical Agriculture, Occultism, LaserIO, XNet, Modular Routers, Super Factory Manager, Hostile Neural Networks, Sophisticated Storage, Functional Storage, Iron Furnaces, Actually Additions, EvilCraft, Forbidden & Arcanus, Mahou Tsukai, Immersive Engineering, RFTools, Tech Reborn):
+Even when a mod is NOT in the 33 dedicated integrations (e.g., Mystical Agriculture, Occultism, LaserIO, XNet, Modular Routers, Super Factory Manager, Hostile Neural Networks, Functional Storage, Iron Furnaces, Actually Additions, EvilCraft, Forbidden & Arcanus, Mahou Tsukai, Immersive Engineering, RFTools, Tech Reborn):
 `mcmcp machine inspect` automatically runs **5 universal fallback layers**:
 1. **Auto 6-Face Capability Sweep**: Probes null-side first, then automatically sweeps `UP/DOWN/NORTH/SOUTH/EAST/WEST` for Energy, Fluids, Items, and Chemicals (reporting `detected_on_side`).
 2. **Standard Resource Buffers**: NeoForge 1.21 Capabilities, Forge 1.20 Capabilities, Fabric Transfer API / TeamReborn Energy, Mekanism Chemical tanks, and vanilla `Container`.

@@ -240,6 +240,93 @@ def cmd_world_info(cfg: CliContext) -> None:
     _run_tool(cfg, "mc_get_world_info")
 
 
+@grp_world.command("dimensions")
+@click.option("--filter", "dim_filter", default=None, help="Case-insensitive substring matching dimension ID.")
+@click.pass_obj
+def cmd_world_dimensions(cfg: CliContext, dim_filter: str | None) -> None:
+    """List all available/loaded dimensions (vanilla + modded) with coordinate scale, height, weather & players."""
+    _run_tool(cfg, "mc_list_dimensions", {"filter": dim_filter})
+
+
+@grp_world.command("locate-biome")
+@click.argument("biome", required=False, default=None)
+@click.option("--dimension", "-d", default=None, help="Target dimension ID (e.g. minecraft:the_nether).")
+@click.option("-x", type=int, default=None, help="Origin X coordinate.")
+@click.option("-y", type=int, default=None, help="Origin Y coordinate.")
+@click.option("-z", type=int, default=None, help="Origin Z coordinate.")
+@click.option("--radius", type=int, default=6400, show_default=True, help="Search radius in blocks (max 16000).")
+@click.option("--h-step", "horizontal_step", type=int, default=32, show_default=True, help="Horizontal sampling step.")
+@click.option("--v-step", "vertical_step", type=int, default=64, show_default=True, help="Vertical sampling step.")
+@click.option("--list", "list_only", is_flag=True, help="List matching registered biome IDs without searching terrain.")
+@click.pass_obj
+def cmd_world_locate_biome(
+    cfg: CliContext,
+    biome: str | None,
+    dimension: str | None,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    radius: int,
+    horizontal_step: int,
+    vertical_step: int,
+    list_only: bool,
+) -> None:
+    """Locate the nearest biome by ID, #tag, or substring (or list registered biomes with --list)."""
+    _run_tool(
+        cfg,
+        "mc_locate_biome",
+        {
+            "biome": biome,
+            "dimension": dimension,
+            "x": x,
+            "y": y,
+            "z": z,
+            "radius": radius,
+            "horizontal_step": horizontal_step,
+            "vertical_step": vertical_step,
+            "list_only": list_only,
+        },
+    )
+
+
+@grp_world.command("locate-structure")
+@click.argument("structure", required=False, default=None)
+@click.option("--dimension", "-d", default=None, help="Target dimension ID (e.g. minecraft:the_nether).")
+@click.option("-x", type=int, default=None, help="Origin X coordinate.")
+@click.option("-y", type=int, default=None, help="Origin Y coordinate.")
+@click.option("-z", type=int, default=None, help="Origin Z coordinate.")
+@click.option("--radius-chunks", type=int, default=100, show_default=True, help="Search radius in chunks (max 250).")
+@click.option("--skip-explored", is_flag=True, help="Skip structures in already-generated chunks.")
+@click.option("--list", "list_only", is_flag=True, help="List matching registered structure IDs without searching terrain.")
+@click.pass_obj
+def cmd_world_locate_structure(
+    cfg: CliContext,
+    structure: str | None,
+    dimension: str | None,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    radius_chunks: int,
+    skip_explored: bool,
+    list_only: bool,
+) -> None:
+    """Locate the nearest structure by ID, #tag, or substring (or list registered structures with --list)."""
+    _run_tool(
+        cfg,
+        "mc_locate_structure",
+        {
+            "structure": structure,
+            "dimension": dimension,
+            "x": x,
+            "y": y,
+            "z": z,
+            "radius_chunks": radius_chunks,
+            "skip_explored": skip_explored,
+            "list_only": list_only,
+        },
+    )
+
+
 @main.group("block")
 def grp_block() -> None:
     """Block inspection & area scanning."""
@@ -365,8 +452,29 @@ def cmd_machine_enderio(cfg: CliContext, x: int | None, y: int | None, z: int | 
 @click.option("-z", type=int, default=None)
 @click.pass_obj
 def cmd_machine_pipez(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
-    """[Pipez] Inspect Pipez pipe types, extracting/disconnected sides, upgrades, filters, and connections."""
+    """[Pipez] Inspect Pipez pipe types, extracting/disconnected sides, upgrades, transfer rates, filters & endpoints."""
     _run_tool(cfg, "pipez_get_pipe_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("pipez-network")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--limit", type=int, default=64, show_default=True, help="Max pipe blocks to scan (max 256).")
+@click.pass_obj
+def cmd_machine_pipez_network(cfg: CliContext, x: int | None, y: int | None, z: int | None, limit: int) -> None:
+    """[Pipez] Scan a contiguous Pipez pipe network: pipe count, all extracting faces, and connected endpoints."""
+    _run_tool(cfg, "pipez_scan_network", {"x": x, "y": y, "z": z, "limit": limit})
+
+
+@grp_machine.command("extcraft")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_extcraft(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Extended Crafting] Inspect 3x3-9x9 Tables, Auto Tables, Combination Core + Pedestals, Quantum Compressor, Ender/Flux Crafter."""
+    _run_tool(cfg, "extcraft_get_block_info", {"x": x, "y": y, "z": z})
 
 
 @grp_machine.command("create")
@@ -425,8 +533,93 @@ def cmd_machine_de(cfg: CliContext, x: int | None, y: int | None, z: int | None)
 @click.option("-z", type=int, default=None)
 @click.pass_obj
 def cmd_machine_mi(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
-    """[Modern Industrialization] Inspect MI machine EU/tier, recipe progress & overclock efficiency, multiblock shape."""
+    """[Modern Industrialization] Inspect MI singleblock/multiblock, EU/tier, recipe progress & overclock, upgrades, nuclear stats."""
     _run_tool(cfg, "mi_get_machine_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("mi-scan")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("-r", "--radius", type=int, default=16, show_default=True)
+@click.option("--limit", "max_results", type=int, default=50, show_default=True)
+@click.pass_obj
+def cmd_machine_mi_scan(
+    cfg: CliContext,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    radius: int,
+    max_results: int,
+) -> None:
+    """[Modern Industrialization] Scan nearby MI machines/multiblocks with active state, EU fill %, shape validity & progress."""
+    _run_tool(cfg, "mi_scan_machines", {"x": x, "y": y, "z": z, "radius": radius, "max_results": max_results})
+
+
+@grp_machine.command("ie")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_ie(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Immersive Engineering / 沉浸工艺] Inspect IE multiblock (master/dummy), Capacitor, Wire Connector/Relay, or Core Sample."""
+    _run_tool(cfg, "ie_get_block_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("ie-wires")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_ie_wires(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Immersive Engineering / 沉浸工艺] Inspect IE GlobalWireNetwork for a connector or summarize dimension wire networks."""
+    _run_tool(cfg, "ie_get_wire_network", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("fs")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_fs(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Functional Storage] Inspect Drawer (1x1/1x2/2x2, Compacting, Fluid, Ender, Armory), Storage Controller, or Extension."""
+    _run_tool(cfg, "fs_inspect_drawer", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("fs-controller")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--query", default=None, help="Case-insensitive filter on item/fluid name or ID.")
+@click.option("--limit", type=int, default=100, show_default=True)
+@click.pass_obj
+def cmd_machine_fs_controller(
+    cfg: CliContext,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    query: str | None,
+    limit: int,
+) -> None:
+    """[Functional Storage] Search & aggregate items/fluids across a Functional Storage Controller network."""
+    _run_tool(cfg, "fs_controller_inventory", {"x": x, "y": y, "z": z, "query": query, "limit": limit})
+
+
+@grp_machine.command("astral")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_astral(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Astral Sorcery / 星辉魔法] Inspect Altar, Lightwell, Attunement Altar, Infuser, Chalice, Crystal, Lens, Prism, Gateway."""
+    _run_tool(cfg, "astral_get_block_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("astral-progress")
+@click.pass_obj
+def cmd_machine_astral_progress(cfg: CliContext) -> None:
+    """[Astral Sorcery / 星辉魔法] Inspect player research progress, attuned/known constellations, perks & tome knowledge."""
+    _run_tool(cfg, "astral_get_player_progress", {})
 
 
 @grp_machine.command("if")
@@ -435,8 +628,36 @@ def cmd_machine_mi(cfg: CliContext, x: int | None, y: int | None, z: int | None)
 @click.option("-z", type=int, default=None)
 @click.pass_obj
 def cmd_machine_if(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
-    """[Industrial Foregoing] Inspect FE, Titanium fluid tanks, work bars, installed addons, redstone & working range."""
+    """[Industrial Foregoing / 工业先锋] Inspect FE, Titanium fluid tanks, work bars, addons, redstone, working area & lasers."""
     _run_tool(cfg, "if_get_machine_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("if-mycelial")
+@click.option("--owner-uuid", default=None, help="Optional owner UUID (defaults to current player).")
+@click.pass_obj
+def cmd_machine_if_mycelial(cfg: CliContext, owner_uuid: str | None) -> None:
+    """[Industrial Foregoing / 工业先锋] Inspect Mycelial Generator network status for Mycelial Reactor."""
+    _run_tool(cfg, "if_get_mycelial_network", {"owner_uuid": owner_uuid})
+
+
+@grp_machine.command("useless")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_useless(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Useless Mod / 无用之物] Inspect Advanced Alloy Furnace, Ore Generator, Thermostat, or Creator Doll."""
+    _run_tool(cfg, "useless_inspect_machine", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("stretcher")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_stretcher(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Useless Stretcher / 无用担架] Inspect Omniversal Myriad or TwoI Doll Display."""
+    _run_tool(cfg, "stretcher_inspect_machine", {"x": x, "y": y, "z": z})
 
 
 @grp_machine.command("ars")
@@ -445,8 +666,78 @@ def cmd_machine_if(cfg: CliContext, x: int | None, y: int | None, z: int | None)
 @click.option("-z", type=int, default=None)
 @click.pass_obj
 def cmd_machine_ars(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
-    """[Ars Nouveau] Inspect Source Jar, Sourcelink, Relay links, Enchanting Apparatus, Imbuement Chamber."""
+    """[Ars Nouveau / 新生魔艺] Inspect Source Jar, Sourcelink, Relay/Splitter, Enchanting Apparatus, Imbuement, Ritual, Turret."""
     _run_tool(cfg, "ars_get_block_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("ars-magic")
+@click.option("--known-glyphs", is_flag=True, help="Include full list of unlocked glyph IDs.")
+@click.pass_obj
+def cmd_machine_ars_magic(cfg: CliContext, known_glyphs: bool) -> None:
+    """[Ars Nouveau / 新生魔艺] Inspect player mana, regen, book tier, Spellbook spell slots/glyphs & unlocked glyphs."""
+    _run_tool(cfg, "ars_get_player_magic", {"include_known_glyphs": known_glyphs})
+
+
+@grp_machine.command("irons")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_machine_irons(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """[Iron's Spells 'n Spellbooks / 铁魔法] Inspect Alchemist Cauldron, Scroll Forge, Inscription Table, Arcane Anvil, Pedestal."""
+    _run_tool(cfg, "irons_get_block_info", {"x": x, "y": y, "z": z})
+
+
+@grp_machine.command("irons-magic")
+@click.option("--no-scrolls", is_flag=True, help="Exclude spell scrolls/staves carried in player inventory.")
+@click.pass_obj
+def cmd_machine_irons_magic(cfg: CliContext, no_scrolls: bool) -> None:
+    """[Iron's Spells 'n Spellbooks / 铁魔法] Inspect player mana, spell attributes, cooldowns, recasts, equipped Spellbook & scrolls."""
+    _run_tool(cfg, "irons_get_player_magic", {"include_inventory_scrolls": not no_scrolls})
+
+
+@grp_machine.command("sophstorage")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--search", default=None, help="Case-insensitive substring matching stored item ID or name.")
+@click.option("--limit", type=int, default=100, show_default=True, help="Max item entries to return.")
+@click.pass_obj
+def cmd_machine_sophstorage(
+    cfg: CliContext,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    search: str | None,
+    limit: int,
+) -> None:
+    """[Sophisticated Storage / 精妙存储] Inspect Chests, Barrels, Shulker Boxes, Controllers: upgrades, stack multiplier, fluids, FE & items."""
+    _run_tool(cfg, "sophstorage_inspect", {"x": x, "y": y, "z": z, "search": search, "limit": limit})
+
+
+@grp_machine.command("sbp")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--search", default=None, help="Case-insensitive substring matching item ID or name inside backpacks.")
+@click.option("--limit", type=int, default=100, show_default=True, help="Max item entries per backpack.")
+@click.option("--placed-only", is_flag=True, help="Only inspect a placed backpack block at crosshair/coords (skip carried backpacks).")
+@click.pass_obj
+def cmd_machine_sbp(
+    cfg: CliContext,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    search: str | None,
+    limit: int,
+    placed_only: bool,
+) -> None:
+    """[Sophisticated Backpacks / 精妙背包] Inspect equipped/carried (Curios/Trinkets/armor/inventory) or placed backpacks, upgrades & contents."""
+    _run_tool(
+        cfg,
+        "sbp_inspect_backpacks",
+        {"x": x, "y": y, "z": z, "search": search, "limit": limit, "include_carried": not placed_only},
+    )
 
 
 @grp_machine.command("pnc")
@@ -624,25 +915,40 @@ def cmd_player_entities(cfg: CliContext, radius: float, type_filter: str | None,
 
 
 @grp_player.command("look")
-@click.option("--yaw", type=float, default=None)
-@click.option("--pitch", type=float, default=None)
+@click.option("--yaw", type=float, default=None, help="Absolute yaw in degrees.")
+@click.option("--pitch", type=float, default=None, help="Absolute pitch in degrees (-90..90).")
+@click.option("--delta-yaw", type=float, default=None, help="Relative yaw offset in degrees (+right, -left).")
+@click.option("--delta-pitch", type=float, default=None, help="Relative pitch offset in degrees (-up, +down).")
 @click.option("-x", "--target-x", type=float, default=None)
 @click.option("-y", "--target-y", type=float, default=None)
 @click.option("-z", "--target-z", type=float, default=None)
+@click.option("--entity-id", type=int, default=None, help="Entity numeric ID to look at.")
 @click.pass_obj
 def cmd_player_look(
     cfg: CliContext,
     yaw: float | None,
     pitch: float | None,
+    delta_yaw: float | None,
+    delta_pitch: float | None,
     target_x: float | None,
     target_y: float | None,
     target_z: float | None,
+    entity_id: int | None,
 ) -> None:
-    """Look in a (yaw, pitch) direction or aim at world coordinates (x, y, z)."""
+    """Look by absolute (yaw, pitch), relative (delta-yaw, delta-pitch), world coordinates (x, y, z), or entity_id."""
     _run_tool(
         cfg,
         "mc_player_look",
-        {"yaw": yaw, "pitch": pitch, "target_x": target_x, "target_y": target_y, "target_z": target_z},
+        {
+            "yaw": yaw,
+            "pitch": pitch,
+            "delta_yaw": delta_yaw,
+            "delta_pitch": delta_pitch,
+            "target_x": target_x,
+            "target_y": target_y,
+            "target_z": target_z,
+            "entity_id": entity_id,
+        },
     )
 
 
@@ -696,38 +1002,179 @@ def cmd_player_hotbar(cfg: CliContext, slot: int) -> None:
 @click.argument("x", type=int)
 @click.argument("y", type=int)
 @click.argument("z", type=int)
+@click.option("--button", type=click.Choice(["right", "left"]), default="right", show_default=True)
 @click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
 @click.option("--hand", type=click.Choice(["main", "off"]), default="main", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while clicking the block.")
 @click.option("--no-look", is_flag=True, help="Do not rotate camera toward block first.")
+@click.option("--hold-ticks", type=int, default=0, show_default=True, help="Hold duration in ticks (0/1 = single click).")
 @click.pass_obj
-def cmd_player_interact_block(cfg: CliContext, x: int, y: int, z: int, face: str, hand: str, no_look: bool) -> None:
-    """Right-click a block at (x, y, z) to open its GUI, press buttons, or place blocks."""
-    _run_tool(cfg, "mc_interact_block", {"x": x, "y": y, "z": z, "face": face, "hand": hand, "look_at": not no_look})
+def cmd_player_interact_block(
+    cfg: CliContext,
+    x: int,
+    y: int,
+    z: int,
+    button: str,
+    face: str,
+    hand: str,
+    sneak: bool,
+    no_look: bool,
+    hold_ticks: int,
+) -> None:
+    """Right-click or left-click a block/machine at (x, y, z) with optional Shift/sneak."""
+    _run_tool(
+        cfg,
+        "mc_interact_block",
+        {
+            "x": x,
+            "y": y,
+            "z": z,
+            "button": button,
+            "face": face,
+            "hand": hand,
+            "sneak": sneak,
+            "look_at": not no_look,
+            "hold_ticks": hold_ticks,
+        },
+    )
+
+
+@grp_player.command("click-block")
+@click.option("-x", type=int, default=None, help="Block X (omit x/y/z to target crosshair block).")
+@click.option("-y", type=int, default=None, help="Block Y.")
+@click.option("-z", type=int, default=None, help="Block Z.")
+@click.option("--button", type=click.Choice(["right", "left"]), default="right", show_default=True)
+@click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
+@click.option("--hand", type=click.Choice(["main", "off"]), default="main", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while clicking.")
+@click.option("--no-look", is_flag=True, help="Do not rotate camera toward block first.")
+@click.option("--hold-ticks", type=int, default=1, show_default=True, help="Hold duration in ticks (1 = single click).")
+@click.pass_obj
+def cmd_player_click_block(
+    cfg: CliContext,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    button: str,
+    face: str,
+    hand: str,
+    sneak: bool,
+    no_look: bool,
+    hold_ticks: int,
+) -> None:
+    """Left-click or right-click a block/machine (with or without Shift/sneak) at coords or crosshair."""
+    _run_tool(
+        cfg,
+        "mc_click_block",
+        {
+            "x": x,
+            "y": y,
+            "z": z,
+            "button": button,
+            "face": face,
+            "hand": hand,
+            "sneak": sneak,
+            "look_at": not no_look,
+            "hold_ticks": hold_ticks,
+        },
+    )
 
 
 @grp_player.command("interact-entity")
 @click.argument("entity_id", type=int)
 @click.option("--hand", type=click.Choice(["main", "off"]), default="main", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while interacting.")
+@click.option("--no-look", is_flag=True, help="Do not rotate camera toward entity first.")
 @click.pass_obj
-def cmd_player_interact_entity(cfg: CliContext, entity_id: int, hand: str) -> None:
-    """Right-click an entity by entity_id."""
-    _run_tool(cfg, "mc_interact_entity", {"entity_id": entity_id, "hand": hand})
+def cmd_player_interact_entity(cfg: CliContext, entity_id: int, hand: str, sneak: bool, no_look: bool) -> None:
+    """Right-click an entity by entity_id (with optional Shift/sneak)."""
+    _run_tool(
+        cfg,
+        "mc_interact_entity",
+        {"entity_id": entity_id, "hand": hand, "sneak": sneak, "look_at": not no_look},
+    )
 
 
 @grp_player.command("use")
 @click.option("--hand", type=click.Choice(["main", "off"]), default="main", show_default=True)
+@click.option("--button", type=click.Choice(["right", "left"]), default="right", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while using item.")
+@click.option("--target", "target_type", type=click.Choice(["air", "block", "entity"]), default=None, help="Target mode: air, block, or entity.")
+@click.option("-x", type=int, default=None, help="Target block X.")
+@click.option("-y", type=int, default=None, help="Target block Y.")
+@click.option("-z", type=int, default=None, help="Target block Z.")
+@click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
+@click.option("--entity-id", type=int, default=None, help="Target entity ID.")
+@click.option("--no-look", is_flag=True, help="Do not rotate camera toward target first.")
+@click.option("--hold-ticks", type=int, default=0, show_default=True, help="Hold duration in ticks (e.g. bow, eating, mining).")
 @click.pass_obj
-def cmd_player_use(cfg: CliContext, hand: str) -> None:
-    """Right-click / use held item in air."""
-    _run_tool(cfg, "mc_use_item", {"hand": hand})
+def cmd_player_use(
+    cfg: CliContext,
+    hand: str,
+    button: str,
+    sneak: bool,
+    target_type: str | None,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    face: str,
+    entity_id: int | None,
+    no_look: bool,
+    hold_ticks: int,
+) -> None:
+    """Use held item with left/right click, with/without Shift, targeting air, a block, or an entity."""
+    _run_tool(
+        cfg,
+        "mc_use_item",
+        {
+            "hand": hand,
+            "button": button,
+            "sneak": sneak,
+            "target_type": target_type,
+            "x": x,
+            "y": y,
+            "z": z,
+            "face": face,
+            "entity_id": entity_id,
+            "look_at": not no_look,
+            "hold_ticks": hold_ticks,
+        },
+    )
 
 
 @grp_player.command("attack")
 @click.option("--entity-id", type=int, default=None, help="Specific entity ID (omit to attack crosshair target).")
+@click.option("-x", type=int, default=None, help="Optional block X to left-click/start breaking.")
+@click.option("-y", type=int, default=None, help="Optional block Y.")
+@click.option("-z", type=int, default=None, help="Optional block Z.")
+@click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while attacking.")
+@click.option("--no-look", is_flag=True, help="Do not rotate camera toward target first.")
 @click.pass_obj
-def cmd_player_attack(cfg: CliContext, entity_id: int | None) -> None:
-    """Left-click / attack targeted entity or block."""
-    _run_tool(cfg, "mc_attack", {"entity_id": entity_id})
+def cmd_player_attack(
+    cfg: CliContext,
+    entity_id: int | None,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    face: str,
+    sneak: bool,
+    no_look: bool,
+) -> None:
+    """Left-click / attack an entity, a block, or crosshair target (with optional Shift/sneak)."""
+    _run_tool(
+        cfg,
+        "mc_attack",
+        {
+            "entity_id": entity_id,
+            "x": x,
+            "y": y,
+            "z": z,
+            "face": face,
+            "sneak": sneak,
+            "look_at": not no_look,
+        },
+    )
 
 
 @grp_player.command("drop")
@@ -750,10 +1197,37 @@ def grp_cmd() -> None:
 
 @grp_cmd.command("run")
 @click.argument("command")
+@click.option("--dimension", "-d", default=None, help="Optional dimension ID to execute the command in (server-side only).")
+@click.option("-x", type=float, default=None, help="Optional execution origin X coordinate (server-side only).")
+@click.option("-y", type=float, default=None, help="Optional execution origin Y coordinate (server-side only).")
+@click.option("-z", type=float, default=None, help="Optional execution origin Z coordinate (server-side only).")
+@click.option("--as-console", is_flag=True, help="Execute from server console context instead of the player.")
+@click.option("--as-client", is_flag=True, help="Force sending via client chat command packet.")
 @click.pass_obj
-def cmd_run(cfg: CliContext, command: str) -> None:
-    """Execute a Minecraft slash command."""
-    _run_tool(cfg, "mc_execute_command", {"command": command})
+def cmd_run(
+    cfg: CliContext,
+    command: str,
+    dimension: str | None,
+    x: float | None,
+    y: float | None,
+    z: float | None,
+    as_console: bool,
+    as_client: bool,
+) -> None:
+    """Execute a Minecraft slash command with output capture (on SP/server) or client packet (on remote MP)."""
+    _run_tool(
+        cfg,
+        "mc_execute_command",
+        {
+            "command": command,
+            "dimension": dimension,
+            "x": x,
+            "y": y,
+            "z": z,
+            "as_console": as_console,
+            "as_client": as_client,
+        },
+    )
 
 
 @grp_cmd.command("chat")
@@ -798,9 +1272,12 @@ def cmd_ui_info(cfg: CliContext, include_empty: bool, shot_path: str | None, no_
 @click.option("-y", type=float, default=None, help="GUI Y coordinate.")
 @click.option("--slot", "slot_index", type=int, default=None, help="Container slot_index.")
 @click.option("--widget", "widget_index", type=int, default=None, help="Widget index from `ui info`.")
-@click.option("--text", "widget_text", default=None, help="Case-insensitive substring matching widget text/id.")
+@click.option("--text", "widget_text", default=None, help="Case-insensitive substring matching widget text/id/tooltip.")
 @click.option("--button", type=int, default=0, show_default=True, help="0=left, 1=right, 2=middle.")
 @click.option("--double", "double_click", is_flag=True, help="Double click.")
+@click.option("--shift", is_flag=True, help="Hold Shift modifier during click.")
+@click.option("--ctrl", is_flag=True, help="Hold Ctrl modifier during click.")
+@click.option("--alt", is_flag=True, help="Hold Alt modifier during click.")
 @click.pass_obj
 def cmd_ui_click(
     cfg: CliContext,
@@ -811,8 +1288,11 @@ def cmd_ui_click(
     widget_text: str | None,
     button: int,
     double_click: bool,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
 ) -> None:
-    """Click inside the open GUI like a human (syncs real mouse cursor)."""
+    """Click inside the open GUI like a human (syncs real mouse cursor & Shift/Ctrl/Alt modifiers)."""
     _run_tool(
         cfg,
         "mc_ui_click",
@@ -824,6 +1304,9 @@ def cmd_ui_click(
             "widget_text": widget_text,
             "button": button,
             "double_click": double_click,
+            "shift": shift,
+            "ctrl": ctrl,
+            "alt": alt,
         },
     )
 
@@ -933,10 +1416,72 @@ def cmd_ui_key(cfg: CliContext, key: str | None, key_code: int | None, shift: bo
 @click.option("-y", type=float, default=None)
 @click.option("--dx", "delta_x", type=float, default=0.0, show_default=True)
 @click.option("--dy", "delta_y", type=float, default=-1.0, show_default=True, help="Positive=up, negative=down.")
+@click.option("--shift", is_flag=True, help="Hold Shift modifier during scroll.")
+@click.option("--ctrl", is_flag=True, help="Hold Ctrl modifier during scroll.")
+@click.option("--alt", is_flag=True, help="Hold Alt modifier during scroll.")
 @click.pass_obj
-def cmd_ui_scroll(cfg: CliContext, x: float | None, y: float | None, delta_x: float, delta_y: float) -> None:
+def cmd_ui_scroll(
+    cfg: CliContext,
+    x: float | None,
+    y: float | None,
+    delta_x: float,
+    delta_y: float,
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+) -> None:
     """Scroll mouse wheel inside the open UI."""
-    _run_tool(cfg, "mc_ui_scroll", {"x": x, "y": y, "delta_x": delta_x, "delta_y": delta_y})
+    _run_tool(
+        cfg,
+        "mc_ui_scroll",
+        {
+            "x": x,
+            "y": y,
+            "delta_x": delta_x,
+            "delta_y": delta_y,
+            "shift": shift,
+            "ctrl": ctrl,
+            "alt": alt,
+        },
+    )
+
+
+@grp_ui.command("open")
+@click.option("--type", "ui_type", type=click.Choice(["inventory", "pause", "block", "entity", "item"]), default=None, help="UI type to open (auto-detected if omitted).")
+@click.option("-x", type=int, default=None, help="Block X (for --type block).")
+@click.option("-y", type=int, default=None, help="Block Y.")
+@click.option("-z", type=int, default=None, help="Block Z.")
+@click.option("--entity-id", type=int, default=None, help="Entity ID (for --type entity).")
+@click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
+@click.option("--hand", type=click.Choice(["main", "off"]), default="main", show_default=True)
+@click.option("--sneak", is_flag=True, help="Hold Shift/sneak while opening.")
+@click.pass_obj
+def cmd_ui_open(
+    cfg: CliContext,
+    ui_type: str | None,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    entity_id: int | None,
+    face: str,
+    hand: str,
+    sneak: bool,
+) -> None:
+    """Open player inventory, pause menu, a block/machine UI, entity UI, or held item GUI."""
+    _run_tool(
+        cfg,
+        "mc_ui_open",
+        {
+            "type": ui_type,
+            "x": x,
+            "y": y,
+            "z": z,
+            "entity_id": entity_id,
+            "face": face,
+            "hand": hand,
+            "sneak": sneak,
+        },
+    )
 
 
 @grp_ui.command("close")
@@ -944,6 +1489,124 @@ def cmd_ui_scroll(cfg: CliContext, x: float | None, y: float | None, delta_x: fl
 def cmd_ui_close(cfg: CliContext) -> None:
     """Close the currently open UI screen or container."""
     _run_tool(cfg, "mc_ui_close")
+
+
+# =====================================================================
+# Universal Mod Config Management
+# =====================================================================
+
+
+def _parse_scalar_value(raw: str) -> Any:
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return raw
+
+
+@main.group("config")
+def grp_config() -> None:
+    """Universal mod config listing, reading, form-schema inspection, editing, and saving."""
+
+
+@grp_config.command("list")
+@click.option("--mod", "mod_id", default=None, help="Filter by mod ID substring.")
+@click.option("--query", default=None, help="Filter by file path, name, or mod ID substring.")
+@click.option(
+    "--scope",
+    type=click.Choice(["all", "common", "client", "server", "startup", "config", "serverconfig", "defaultconfigs"]),
+    default="all",
+    show_default=True,
+)
+@click.option("--format", "fmt", default=None, help="Optional format filter (e.g. toml, json, json5, properties).")
+@click.pass_obj
+def cmd_config_list(cfg: CliContext, mod_id: str | None, query: str | None, scope: str, fmt: str | None) -> None:
+    """List all live Forge/NeoForge ModConfigs and disk config files."""
+    _run_tool(cfg, "mc_config_list", {"mod_id": mod_id, "query": query, "scope": scope, "format": fmt})
+
+
+@grp_config.command("get")
+@click.argument("file", required=False, default=None)
+@click.option("--mod", "mod_id", default=None, help="Mod ID to resolve automatically if FILE is omitted.")
+@click.option("--type", "config_type", type=click.Choice(["common", "client", "server", "startup"]), default=None)
+@click.option("--raw", "include_raw", is_flag=True, help="Include raw file text.")
+@click.pass_obj
+def cmd_config_get(
+    cfg: CliContext,
+    file: str | None,
+    mod_id: str | None,
+    config_type: str | None,
+    include_raw: bool,
+) -> None:
+    """Read a mod configuration by relative file ID or --mod."""
+    _run_tool(cfg, "mc_config_get", {"file": file, "mod_id": mod_id, "type": config_type, "include_raw": include_raw})
+
+
+@grp_config.command("form")
+@click.argument("file", required=False, default=None)
+@click.option("--mod", "mod_id", default=None, help="Mod ID to resolve automatically if FILE is omitted.")
+@click.option("--type", "config_type", type=click.Choice(["common", "client", "server", "startup"]), default=None)
+@click.option("--section", default=None, help="Filter by section name substring.")
+@click.option("--query", default=None, help="Filter by field path, label, or comment substring.")
+@click.pass_obj
+def cmd_config_form(
+    cfg: CliContext,
+    file: str | None,
+    mod_id: str | None,
+    config_type: str | None,
+    section: str | None,
+    query: str | None,
+) -> None:
+    """View a mod config as a structured form (sections, types, defaults, min/max ranges, enums, comments)."""
+    _run_tool(
+        cfg,
+        "mc_config_form",
+        {"file": file, "mod_id": mod_id, "type": config_type, "section": section, "query": query},
+    )
+
+
+@grp_config.command("set")
+@click.argument("file", required=False, default=None)
+@click.option("--mod", "mod_id", default=None, help="Mod ID to resolve automatically if FILE is omitted.")
+@click.option("--type", "config_type", type=click.Choice(["common", "client", "server", "startup"]), default=None)
+@click.option("--path", "key_path", default=None, help="Single dotted key path (e.g. general.maxSpeed).")
+@click.option("--value", "raw_value", default=None, help="New value for --path (JSON-parsed or string).")
+@click.option("--updates", "raw_updates", default=None, help="JSON object of dotted paths to values.")
+@click.option("--backup", "create_backup", is_flag=True, help="Create a .bak backup before saving.")
+@click.option("--dry-run", is_flag=True, help="Validate without modifying live config or writing to disk.")
+@click.pass_obj
+def cmd_config_set(
+    cfg: CliContext,
+    file: str | None,
+    mod_id: str | None,
+    config_type: str | None,
+    key_path: str | None,
+    raw_value: str | None,
+    raw_updates: str | None,
+    create_backup: bool,
+    dry_run: bool,
+) -> None:
+    """Modify and save one or more values in a mod configuration (updates live config + preserves comments on disk)."""
+    args: dict[str, Any] = {
+        "file": file,
+        "mod_id": mod_id,
+        "type": config_type,
+        "path": key_path,
+        "create_backup": create_backup,
+        "dry_run": dry_run,
+    }
+    if raw_value is not None:
+        args["value"] = _parse_scalar_value(raw_value)
+    if raw_updates is not None:
+        try:
+            parsed_updates = json.loads(raw_updates)
+        except json.JSONDecodeError as e:
+            emit_error("INVALID_ARGS", f"Invalid JSON for --updates: {e}", as_json=cfg.json_errors)
+            handle_exit(3)
+        if not isinstance(parsed_updates, dict):
+            emit_error("INVALID_ARGS", "--updates must be a JSON object.", as_json=cfg.json_errors)
+            handle_exit(3)
+        args["updates"] = parsed_updates
+    _run_tool(cfg, "mc_config_set", args)
 
 
 # =====================================================================
@@ -1442,6 +2105,249 @@ def grp_jei() -> None:
 @click.pass_obj
 def cmd_jei_state(cfg: CliContext, set_filter_text: str | None) -> None:
     _run_tool(cfg, "jei_get_state", {"set_filter_text": set_filter_text})
+
+
+@main.group("useless")
+def grp_useless() -> None:
+    """[Useless Mod / 无用之物] Machines and 造化杖 (EndlessBeafItem) wand inspection, configuration & actions."""
+
+
+@grp_useless.command("machine")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_useless_machine(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """Inspect a Useless Mod machine (Alloy Furnace, Ore Generator, Thermostat, Creator Doll)."""
+    _run_tool(cfg, "useless_inspect_machine", {"x": x, "y": y, "z": z})
+
+
+@grp_useless.command("wand-inspect")
+@click.option("--slot", default="auto", show_default=True, help="auto, mainhand, offhand, or slot index 0..35.")
+@click.pass_obj
+def cmd_useless_wand_inspect(cfg: CliContext, slot: str) -> None:
+    """Inspect a carried Useless Mod wand/staff (造化杖 / EndlessBeafItem & WondrousStaffItem)."""
+    _run_tool(cfg, "useless_wand_inspect", {"slot": slot})
+
+
+@grp_useless.command("wand-config")
+@click.option("--slot", default="auto", show_default=True)
+@click.option("--mode", default=None, help="Single boolean mode name (e.g. time_acceleration, magnet, teleport, kill_aura).")
+@click.option("--enabled/--disabled", "enabled", default=None, help="Enable or disable single --mode.")
+@click.option("--modes", "raw_modes", default=None, help='Batch JSON object of mode toggles, e.g. \'{"magnet": true}\'.')
+@click.option("--enchant", "enchant_mode", type=click.Choice(["silk_touch", "fortune"]), default=None)
+@click.option(
+    "--tool-type",
+    "tool_type_mode",
+    type=click.Choice(["none_mode", "wrench_mode", "screwdriver_mode", "mallet_mode", "crowbar_mode", "hammer_mode", "omnitool_mode"]),
+    default=None,
+)
+@click.option(
+    "--wand-core",
+    "construction_wand_core",
+    type=click.Choice(["default", "angel", "destruction"]),
+    default=None,
+)
+@click.pass_obj
+def cmd_useless_wand_config(
+    cfg: CliContext,
+    slot: str,
+    mode: str | None,
+    enabled: bool | None,
+    raw_modes: str | None,
+    enchant_mode: str | None,
+    tool_type_mode: str | None,
+    construction_wand_core: str | None,
+) -> None:
+    """Configure modes on a carried Useless Mod wand/staff."""
+    args: dict[str, Any] = {
+        "slot": slot,
+        "mode": mode,
+        "enabled": enabled,
+        "enchant_mode": enchant_mode,
+        "tool_type_mode": tool_type_mode,
+        "construction_wand_core": construction_wand_core,
+    }
+    if raw_modes is not None:
+        try:
+            parsed = json.loads(raw_modes)
+        except json.JSONDecodeError as e:
+            emit_error("INVALID_ARGS", f"Invalid JSON for --modes: {e}", as_json=cfg.json_errors)
+            handle_exit(3)
+        if not isinstance(parsed, dict):
+            emit_error("INVALID_ARGS", "--modes must be a JSON object.", as_json=cfg.json_errors)
+            handle_exit(3)
+        args["modes"] = parsed
+    _run_tool(cfg, "useless_wand_configure", args)
+
+
+@grp_useless.command("wand-action")
+@click.argument(
+    "action",
+    type=click.Choice(["teleport", "summon_lightning", "kill_aura_pulse", "refresh_enchantments", "use_on_block", "use_on_entity"]),
+)
+@click.option("--slot", default="auto", show_default=True)
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--face", type=click.Choice(["up", "down", "north", "south", "east", "west"]), default="up", show_default=True)
+@click.option("--entity-id", type=int, default=None)
+@click.option("--sneak", is_flag=True)
+@click.pass_obj
+def cmd_useless_wand_action(
+    cfg: CliContext,
+    action: str,
+    slot: str,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    face: str,
+    entity_id: int | None,
+    sneak: bool,
+) -> None:
+    """Execute a Useless Mod wand/staff action (teleport, lightning, kill_aura_pulse, use_on_block/entity)."""
+    _run_tool(
+        cfg,
+        "useless_wand_action",
+        {
+            "action": action,
+            "slot": slot,
+            "x": x,
+            "y": y,
+            "z": z,
+            "face": face,
+            "entity_id": entity_id,
+            "sneak": sneak,
+        },
+    )
+
+
+@main.group("stretcher")
+def grp_stretcher() -> None:
+    """[Useless Stretcher / 无用担架] Machines and extended WondrousStaffItem inspection, configuration & actions."""
+
+
+@grp_stretcher.command("machine")
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.pass_obj
+def cmd_stretcher_machine(cfg: CliContext, x: int | None, y: int | None, z: int | None) -> None:
+    """Inspect a Useless Stretcher block entity (Omniversal Myriad, TwoI Doll Display)."""
+    _run_tool(cfg, "stretcher_inspect_machine", {"x": x, "y": y, "z": z})
+
+
+@grp_stretcher.command("staff-inspect")
+@click.option("--slot", default="auto", show_default=True)
+@click.option("--no-range-fields", is_flag=True, help="Exclude active RangeAccelerationSavedData fields.")
+@click.pass_obj
+def cmd_stretcher_staff_inspect(cfg: CliContext, slot: str, no_range_fields: bool) -> None:
+    """Inspect a carried Useless Stretcher extended staff (WondrousStaffItem) and active range fields."""
+    _run_tool(cfg, "stretcher_staff_inspect", {"slot": slot, "include_range_fields": not no_range_fields})
+
+
+@grp_stretcher.command("staff-config")
+@click.argument("kv_pairs", nargs=-1)
+@click.option("--slot", default="auto", show_default=True)
+@click.option("--time-acceleration/--no-time-acceleration", default=None)
+@click.option("--speed", type=int, default=None, help="Acceleration gear (0, 2, 4, 8, 16, 32, 64, 128, 256...).")
+@click.option("--mode", type=click.Choice(["normal", "permanent", "permanent_no_throttle"]), default=None)
+@click.option("--phase/--no-phase", "phase_enabled", default=None)
+@click.option("--radiation-protection/--no-radiation-protection", default=None)
+@click.option("--fluid-collect/--no-fluid-collect", "fluid_collect_enabled", default=None)
+@click.option("--fluid-radius", type=int, default=None)
+@click.option("--fluid-rate", type=int, default=None)
+@click.option("--args", "raw_args", default=None, help="Additional JSON object arguments for stretcher_staff_configure.")
+@click.pass_obj
+def cmd_stretcher_staff_config(
+    cfg: CliContext,
+    kv_pairs: tuple[str, ...],
+    slot: str,
+    time_acceleration: bool | None,
+    speed: int | None,
+    mode: str | None,
+    phase_enabled: bool | None,
+    radiation_protection: bool | None,
+    fluid_collect_enabled: bool | None,
+    fluid_radius: int | None,
+    fluid_rate: int | None,
+    raw_args: str | None,
+) -> None:
+    """Configure a carried Useless Stretcher extended staff (options + optional key=value pairs)."""
+    parsed = parse_kv_args(kv_pairs, raw_args)
+    parsed.setdefault("slot", slot)
+    for k, v in [
+        ("time_acceleration", time_acceleration),
+        ("speed", speed),
+        ("mode", mode),
+        ("phase_enabled", phase_enabled),
+        ("radiation_protection", radiation_protection),
+        ("fluid_collect_enabled", fluid_collect_enabled),
+        ("fluid_radius", fluid_radius),
+        ("fluid_rate", fluid_rate),
+    ]:
+        if v is not None:
+            parsed[k] = v
+    _run_tool(cfg, "stretcher_staff_configure", parsed)
+
+
+@grp_stretcher.command("staff-action")
+@click.argument(
+    "action",
+    type=click.Choice(
+        [
+            "accelerate_block",
+            "accelerate_entity",
+            "accelerate_time",
+            "fluid_collect_tick",
+            "mark_apotheosis_table",
+            "set_apotheosis_tier",
+            "list_range_fields",
+            "toggle_range_field",
+            "rename_range_field",
+        ]
+    ),
+)
+@click.option("--slot", default="auto", show_default=True)
+@click.option("-x", type=int, default=None)
+@click.option("-y", type=int, default=None)
+@click.option("-z", type=int, default=None)
+@click.option("--entity-id", type=int, default=None)
+@click.option("--speed", type=int, default=None)
+@click.option("--field-id", default=None)
+@click.option("--enabled/--disabled", "enabled", default=None)
+@click.option("--name", default=None)
+@click.pass_obj
+def cmd_stretcher_staff_action(
+    cfg: CliContext,
+    action: str,
+    slot: str,
+    x: int | None,
+    y: int | None,
+    z: int | None,
+    entity_id: int | None,
+    speed: int | None,
+    field_id: str | None,
+    enabled: bool | None,
+    name: str | None,
+) -> None:
+    """Execute a Useless Stretcher extended staff action (accelerate block/entity/time, fluid drain, apotheosis, range fields)."""
+    _run_tool(
+        cfg,
+        "stretcher_staff_action",
+        {
+            "action": action,
+            "slot": slot,
+            "x": x,
+            "y": y,
+            "z": z,
+            "entity_id": entity_id,
+            "speed": speed,
+            "field_id": field_id,
+            "enabled": enabled,
+            "name": name,
+        },
+    )
 
 
 if __name__ == "__main__":

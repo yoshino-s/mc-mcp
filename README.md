@@ -20,7 +20,10 @@ Designed for AI coding agents (Claude Code, Codex, OpenCode, Cursor, etc.) and p
 
 - **Cross-Version & Cross-Loader**: Single codebase shipping 4 release JARs covering **MC 1.21.x** (Fabric / Quilt / NeoForge) and **MC 1.20.x** (Fabric / Quilt / Forge).
 - **Client & Dedicated Server Safe**: Client-only classes (`Minecraft`, `Screen`, `NativeImage`) are strictly isolated so the exact same JAR runs on both clients and dedicated servers.
-- **Zero Hard Mod Dependencies**: **29 optional reflection-based deep mod integrations (49 tools)** dynamically activate only when each target mod is present; **any unlisted mod** automatically falls back to a **5-layer universal telemetry engine** (6-face capabilities, Energy/Fluid/Chemical/Item handlers, safe reflected getters, structured NBT summary, and deep-tool hints).
+- **Zero Hard Mod Dependencies**: **38 optional reflection-based deep mod integrations (72 tools)** dynamically activate only when each target mod is present; **any unlisted mod** automatically falls back to a **5-layer universal telemetry engine** (6-face capabilities, Energy/Fluid/Chemical/Item handlers, safe reflected getters, structured NBT summary, and deep-tool hints).
+- **Universal Mod Config Management**: List, inspect, view as structured form schemas (sections, types, defaults, min/max ranges, enums, comments, restart hints), validate, edit, and save live NeoForge/Forge `ModConfig`s and disk config files (`TOML`, `JSON/JSON5`, `properties/cfg/ini`) while preserving comments (`mc_config_list`, `mc_config_get`, `mc_config_form`, `mc_config_set`).
+- **Full Player & World Interaction Control**: Smooth movement, absolute/relative/entity/coordinate camera aiming, opening/closing UIs (`inventory`, `pause`, `block`, `entity`, `item`), left/right clicking machines/blocks (with or without Shift/sneak, crosshair or coords, single-click or hold), and left/right using items against air, blocks, or entities (`mc_player_move`, `mc_player_look`, `mc_click_block`, `mc_interact_block`, `mc_interact_entity`, `mc_use_item`, `mc_attack`, `mc_ui_open`, `mc_ui_close`).
+- **World Exploration & Server Command Execution**: List all loaded/registered dimensions (`mc_list_dimensions`), locate biomes and structures by ID, `#tag`, or fuzzy substring across any dimension (`mc_locate_biome`, `mc_locate_structure`), and execute slash commands with server output capture, return status, and dimension/coordinate/console context (`mc_execute_command`).
 - **Deep AE2 Ecosystem & Multi-Planner Support**: Full AE2 network inspection, **multi-planner crafting simulation** (`auto`, Vanilla `ae2`, **Thunderbolt / 闪电科技**, **OmniSequence / 万象构序**, **NeoECO / "neo eco"**), cached `plan_id` execution, **root-cause stall analysis (卡壳分析)**, and **pattern/DAG/cycle analysis (样板分析)**.
 - **Human-Aligned GUI Inspection & Control**: Full GUI snapshots across Vanilla, LDLib/GTCEu ModularUI, Mekanism, Thermal/CoFH, AE2, and FTB Library (widget bounds, tooltips, fluid tanks, progress bars, classified slots, cropped GUI PNG screenshots) plus real cursor hover/click/drag/type/key actions.
 - **Stateless Auto-Discovering CLI (`mcmcp`)**: Resilient to dynamic Minecraft starts, stops, and restarts via `~/.mcmcp/instances/*.json` discovery beacons, `config/mcmcp.json` lookup, and localhost port probing.
@@ -175,32 +178,61 @@ mcmcp tools --names-only                        # List all active MCP tools on t
 mcmcp call mc_get_world_info                    # Raw JSON-RPC tool invocation
 ```
 
-### World, Player, Blocks, Entities & Commands
+### World, Dimensions, Biome/Structure Location, Player, Blocks, Entities & Commands
 
 ```bash
 mcmcp world info
+mcmcp world dimensions                          # List all loaded vanilla + modded dimensions
+mcmcp world locate-biome cherry_grove           # Locate biome by ID, #tag, or substring
+mcmcp world locate-biome --list                 # List all registered biome IDs
+mcmcp world locate-structure "#minecraft:village" --radius-chunks 100
+mcmcp world locate-structure ancient_city -d minecraft:overworld
 mcmcp block info -x 10 -y 64 -z -20
-mcmcp block search --block minecraft:chest --radius 16
+mcmcp block scan --filter chest --radius 16
 mcmcp player info
-mcmcp player inventory
+mcmcp item inventory
 mcmcp player entities --radius 24
 mcmcp cmd run "time set day"
+mcmcp cmd run "gamerule keepInventory true" --dimension minecraft:the_nether --as-console
 ```
 
-### Screenshots & Human-Aligned GUI Control
+### Player Controls, UI Opening & Universal Mod Configs
 
 ```bash
+# Movement, aiming (absolute / relative / coords / entity), left/right click (with/without Shift)
+mcmcp player move --forward --sprint --ticks 20
+mcmcp player look --delta-yaw 90 --delta-pitch -15
+mcmcp player look --entity-id 42
+mcmcp player click-block -x 10 -y 64 -z -20 --button right --sneak
+mcmcp player click-block --button left --hold-ticks 20
+mcmcp player use --button right --sneak --target block -x 10 -y 64 -z -20
+mcmcp player use --button right --target air --hand off --hold-ticks 30
+mcmcp player interact-entity 42 --sneak
+mcmcp player attack -x 10 -y 64 -z -20 --sneak
+
+# Open & close UIs + Human-Aligned GUI Control
+mcmcp ui open --type inventory
+mcmcp ui open --type block -x 10 -y 64 -z -20
+mcmcp ui open --type item --hand main
+mcmcp ui close
 mcmcp screenshot -o screen.png --crop-to-gui
 mcmcp ui info --include-empty --screenshot gui.png
 mcmcp ui hover --slot 0
 mcmcp ui click --text "Confirm"
-mcmcp ui click --slot 5 --button right --shift
+mcmcp ui click --slot 5 --button right
 mcmcp ui drag --from-slot 0 --to-slot 8
-mcmcp ui type --text "iron ingot"
-mcmcp ui key --key Escape
+mcmcp ui type "iron ingot"
+mcmcp ui key ESCAPE
+
+# Universal Mod Configs (list / get / form schema / edit & save)
+mcmcp config list --scope common --format toml
+mcmcp config get --mod useless_mod --type common
+mcmcp config form useless_mod-common.toml --section general
+mcmcp config set useless_mod-common.toml --path general.maxSpeed --value 64 --dry-run
+mcmcp config set mcmcp.json --updates '{"allowActions": true, "maxScanRadius": 48}' --backup
 ```
 
-### Universal & Mod-Specific Machine Diagnostics
+### Universal & Mod-Specific Machine, Magic, Storage & Wand Diagnostics
 
 ```bash
 mcmcp machine inspect                           # Universal 5-layer probe (open GUI, crosshair, or -x -y -z)
@@ -208,21 +240,46 @@ mcmcp machine mek                               # Mekanism
 mcmcp machine thermal                           # Thermal Series / CoFH
 mcmcp machine powah                             # Powah!
 mcmcp machine gtceu                             # GregTech CEu Modern
-mcmcp machine mi                                # Modern Industrialization
-mcmcp machine if                                # Industrial Foregoing
+mcmcp machine mi                                # Modern Industrialization (singleblock/multiblock/nuclear)
+mcmcp machine mi-scan --radius 16               # Modern Industrialization (nearby machine status scan)
+mcmcp machine ie                                # Immersive Engineering (沉浸工艺: multiblocks, capacitors, relays)
+mcmcp machine ie-wires                          # Immersive Engineering (GlobalWireNetwork inspection)
+mcmcp machine fs                                # Functional Storage (Drawers, Compacting, Fluid, Ender, Controller)
+mcmcp machine fs-controller --query iron        # Functional Storage (Controller network aggregated inventory)
+mcmcp machine astral                            # Astral Sorcery (星辉魔法: Altar, Lightwell, Crystal, Gateway)
+mcmcp machine astral-progress                   # Astral Sorcery (Player research, constellations & perks)
+mcmcp machine if                                # Industrial Foregoing (工业先锋: machines, addons, lasers, fluids)
+mcmcp machine if-mycelial                       # Industrial Foregoing (Mycelial Generator network status)
 mcmcp machine jdt                               # Just Dire Things / Just Dyna Things / JDTE
 mcmcp machine create                            # Create (机械动力)
 mcmcp machine enderio                           # Ender IO
-mcmcp machine pipez                             # Pipez
+mcmcp machine pipez                             # Pipez (single pipe, rates, filters & endpoints)
+mcmcp machine pipez-network                     # Pipez (scan contiguous pipe network)
+mcmcp machine extcraft                          # Extended Crafting (3x3-9x9, Auto, Combination, Compressor, Ender/Flux)
 mcmcp machine oritech                           # Oritech (奥瑞科技)
 mcmcp machine pnc                               # PneumaticCraft
 mcmcp machine reactor                           # Extreme / Bigger Reactors
 mcmcp machine flux                              # Flux Networks
-mcmcp machine ars                               # Ars Nouveau
+mcmcp machine ars                               # Ars Nouveau (新生魔艺: Source, Relays, Apparatus, Rituals, Turrets)
+mcmcp machine ars-magic                         # Ars Nouveau (新生魔艺: Player Mana, Spellbook & Glyphs)
+mcmcp machine irons                             # Iron's Spells 'n Spellbooks (铁魔法: Cauldron, Scroll Forge, Inscription, Anvil)
+mcmcp machine irons-magic                       # Iron's Spells 'n Spellbooks (铁魔法: Player Mana, Cooldowns, Spellbook & Scrolls)
 mcmcp machine botania                           # Botania (植物魔法)
+mcmcp machine sophstorage                       # Sophisticated Storage (精妙存储: Chests, Barrels, Shulkers, Controllers, Upgrades)
+mcmcp machine sbp                               # Sophisticated Backpacks ([SBP] 精妙背包: Equipped/Carried/Placed Backpacks & Upgrades)
 mcmcp machine bees                              # Productive Bees
 mcmcp machine mm                                # Modular Machinery / Custom Machinery
 mcmcp machine de                                # Draconic Evolution (龙研)
+
+# Useless Mod (无用之物) & Useless Stretcher (无用担架) Machines + Carried Wand/Staff
+mcmcp useless machine
+mcmcp useless wand-inspect
+mcmcp useless wand-config --mode time_acceleration --enabled --enchant fortune
+mcmcp useless wand-action use_on_block -x 10 -y 64 -z -20 --sneak
+mcmcp stretcher machine
+mcmcp stretcher staff-inspect
+mcmcp stretcher staff-config --speed 64 --mode permanent --fluid-collect
+mcmcp stretcher staff-action accelerate_block -x 10 -y 64 -z -20 --speed 128
 ```
 
 ### Applied Energistics 2 (AE2) & Ecosystem Addons
@@ -276,21 +333,23 @@ mcmcp ftbquests claim
 
 ---
 
-## MCP Tool Architecture (80 Tools Total)
+## MCP Tool Architecture (112 Tools Total)
 
-### 31 Core Tools (Always Available)
+### 40 Core Tools (Always Available)
 
 | Category | Tools |
 |---|---|
-| **Introspection & Discovery** | `mc_get_status`, `mc_list_mods`, `mc_get_world_info`, `mc_list_players` |
-| **World & Blocks** | `mc_get_block_info`, `mc_search_blocks`, `mc_get_container_contents`, `mc_inspect_machine` |
-| **Items & Recipes** | `mc_list_items`, `mc_get_item_info`, `mc_search_recipes` |
-| **Player & Entities** | `mc_get_player_info`, `mc_get_inventory`, `mc_list_entities` |
-| **Gameplay Actions** | `mc_teleport`, `mc_look_at`, `mc_move_player`, `mc_select_hotbar`, `mc_interact_block`, `mc_use_item`, `mc_attack`, `mc_drop_item` |
+| **Introspection & Discovery** | `mc_get_capabilities`, `mc_list_mods`, `mc_get_world_info`, `mc_list_dimensions` |
+| **World Location** | `mc_locate_biome`, `mc_locate_structure` |
+| **Blocks & Machines** | `mc_get_block_info`, `mc_scan_blocks`, `mc_inspect_machine` |
+| **Items & Inventory** | `mc_get_inventory`, `mc_get_item_info`, `mc_search_items` |
+| **Player & Entities** | `mc_get_player_info`, `mc_get_nearby_entities` |
+| **Gameplay Actions** | `mc_player_look`, `mc_player_move`, `mc_select_hotbar`, `mc_interact_block`, `mc_click_block`, `mc_interact_entity`, `mc_use_item`, `mc_attack`, `mc_drop_item` |
 | **Commands & Chat** | `mc_execute_command`, `mc_send_chat` |
-| **Screenshots & GUI Control** | `mc_take_screenshot`, `mc_get_ui_info`, `mc_ui_click`, `mc_ui_hover`, `mc_ui_drag`, `mc_ui_type`, `mc_ui_key` |
+| **Screenshots & GUI Control** | `mc_take_screenshot`, `mc_get_ui_info`, `mc_ui_open`, `mc_ui_click`, `mc_ui_hover`, `mc_ui_drag`, `mc_ui_click_slot`, `mc_ui_type_text`, `mc_ui_key_press`, `mc_ui_scroll`, `mc_ui_close` |
+| **Universal Mod Configs** | `mc_config_list`, `mc_config_get`, `mc_config_form`, `mc_config_set` |
 
-### 49 Conditional Mod Integration Tools (29 Integrations, Zero Hard Dependencies)
+### 72 Conditional Mod Integration Tools (38 Integrations, Zero Hard Dependencies)
 
 | Mod / Ecosystem | Mod ID(s) | MCP Tools |
 |---|---|---|
@@ -300,6 +359,8 @@ mcmcp ftbquests claim
 | **AE2 Lightning Tech / Thunderbolt (闪电科技)** | `ae2lt`, `thunderbolt` | `ae2lt_inspect`, `ae2lt_network_overview` |
 | **OmniSequence (万象构序)** | `molecularmanipulator` | `omni_inspect`, `omni_network_overview` |
 | **NeoECO ("neo eco")** | `neoecoae`, `neoecoprototype` | `neoeco_inspect`, `neoeco_network_overview` |
+| **Useless Mod (无用之物)** | `useless_mod` | `useless_inspect_machine`, `useless_wand_inspect`, `useless_wand_configure`, `useless_wand_action` |
+| **Useless Stretcher (无用担架)** | `useless_stretcher` | `stretcher_inspect_machine`, `stretcher_staff_inspect`, `stretcher_staff_configure`, `stretcher_staff_action` |
 | **Just Dire Things / JDTE** | `justdirethings`, `justdynathings`, `jdte` | `jdt_inspect` |
 | **Refined Storage (RS1 & RS2)** | `refinedstorage` | `rs_get_network_summary`, `rs_list_storage`, `rs_list_craftables`, `rs_get_crafting_tasks`, `rs_submit_crafting` |
 | **FTB Quests** | `ftbquests` | `ftbquests_list_chapters`, `ftbquests_list_quests`, `ftbquests_get_quest`, `ftbquests_open_quest`, `ftbquests_claim_rewards` |
@@ -307,22 +368,29 @@ mcmcp ftbquests claim
 | **Thermal Series / CoFH** | `thermal`, `cofh_core` | `thermal_get_machine_info` |
 | **Powah!** | `powah` | `powah_get_block_info` |
 | **GregTech CEu Modern** | `gtceu` | `gtceu_get_machine_info` |
-| **Modern Industrialization** | `modern_industrialization` | `mi_get_machine_info` |
-| **Industrial Foregoing** | `industrialforegoing` | `if_get_machine_info` |
+| **Modern Industrialization** | `modern_industrialization` | `mi_get_machine_info`, `mi_scan_machines` |
+| **Immersive Engineering (沉浸工艺)** | `immersiveengineering` | `ie_get_block_info`, `ie_get_wire_network` |
+| **Functional Storage** | `functionalstorage` | `fs_inspect_drawer`, `fs_controller_inventory` |
+| **Astral Sorcery (星辉魔法)** | `astralsorcery` | `astral_get_block_info`, `astral_get_player_progress` |
+| **Industrial Foregoing (工业先锋)** | `industrialforegoing` | `if_get_machine_info`, `if_get_mycelial_network` |
 | **Ender IO** | `enderio` | `enderio_get_block_info` |
-| **Pipez** | `pipez` | `pipez_get_pipe_info` |
+| **Pipez** | `pipez` | `pipez_get_pipe_info`, `pipez_scan_network` |
+| **Extended Crafting** | `extendedcrafting` | `extcraft_get_block_info` |
 | **Create (机械动力)** | `create` | `create_get_block_info` |
 | **Oritech (奥瑞科技)** | `oritech` | `oritech_get_machine_info` |
-| **PneumaticCraft** | `pneumaticcraft` | `pnc_get_machine_info` |
+| **PneumaticCraft** | `pneumaticcraft` | `pnc_get_block_info` |
 | **Extreme / Bigger Reactors** | `bigreactors`, `extremereactors`, `biggerreactors` | `reactor_get_info` |
 | **Flux Networks** | `fluxnetworks` | `flux_get_info` |
-| **Ars Nouveau** | `ars_nouveau` | `ars_get_block_info` |
+| **Ars Nouveau (新生魔艺)** | `ars_nouveau` | `ars_get_block_info`, `ars_get_player_magic` |
+| **Iron's Spells 'n Spellbooks (铁魔法)** | `irons_spellbooks` | `irons_get_player_magic`, `irons_get_block_info` |
 | **Botania (植物魔法)** | `botania` | `botania_get_block_info` |
+| **Sophisticated Storage (精妙存储)** | `sophisticatedstorage` | `sophstorage_inspect` |
+| **Sophisticated Backpacks (精妙背包)** | `sophisticatedbackpacks` | `sbp_inspect_backpacks` |
 | **Productive Bees** | `productivebees` | `bees_get_hive_info` |
 | **Modular / Custom Machinery** | `modular_machinery_reborn`, `modularmachinery`, `custommachinery` | `mm_get_machine_info` |
 | **Draconic Evolution (龙研)** | `draconicevolution` | `de_get_block_info` |
 | **Curios / Trinkets** | `curios`, `trinkets` | `curios_get_equipped` |
-| **JEI / EMI / REI** | `jei`, `emi`, `roughlyenoughitems` | `jei_search_items` |
+| **JEI / EMI / REI** | `jei`, `emi`, `roughlyenoughitems` | `jei_get_state` |
 
 ---
 

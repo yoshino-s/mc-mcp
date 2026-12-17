@@ -10,10 +10,16 @@ import net.minecraft.client.Options;
 public final class InputHoldController {
     private boolean active = false;
     private int remainingTicks = 0;
-    private boolean forward, backward, left, right, jump, sneak, sprint;
+    private boolean forward, backward, left, right, jump, sneak, sprint, attack, use;
 
     public synchronized void setMove(boolean forward, boolean backward, boolean left, boolean right,
                                      boolean jump, boolean sneak, boolean sprint, int durationTicks) {
+        setInputs(forward, backward, left, right, jump, sneak, sprint, false, false, durationTicks);
+    }
+
+    public synchronized void setInputs(boolean forward, boolean backward, boolean left, boolean right,
+                                       boolean jump, boolean sneak, boolean sprint,
+                                       boolean attack, boolean use, int durationTicks) {
         if (durationTicks <= 0) {
             releaseAll();
             return;
@@ -25,6 +31,8 @@ public final class InputHoldController {
         this.jump = jump;
         this.sneak = sneak;
         this.sprint = sprint;
+        this.attack = attack;
+        this.use = use;
         this.remainingTicks = durationTicks;
         this.active = true;
         applyKeys(true);
@@ -44,7 +52,7 @@ public final class InputHoldController {
         if (!active) return;
         active = false;
         remainingTicks = 0;
-        forward = backward = left = right = jump = sneak = sprint = false;
+        forward = backward = left = right = jump = sneak = sprint = attack = use = false;
         applyKeys(false);
     }
 
@@ -59,5 +67,7 @@ public final class InputHoldController {
         opt.keyJump.setDown(hold && jump);
         opt.keyShift.setDown(hold && sneak);
         opt.keySprint.setDown(hold && sprint);
+        opt.keyAttack.setDown(hold && attack);
+        opt.keyUse.setDown(hold && use);
     }
 }

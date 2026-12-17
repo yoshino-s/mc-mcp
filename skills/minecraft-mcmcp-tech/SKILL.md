@@ -1,6 +1,6 @@
 ---
 name: minecraft-mcmcp-tech
-description: Diagnose, monitor, and inspect modded Minecraft tech & magic machines and factories (Mekanism, Thermal Series/CoFH, Powah!, GregTech CEu Modern, Ender IO, Pipez, Create/机械动力, Oritech/奥瑞科技, Botania/植物魔法, Modular Machinery/模块化机械/Custom Machinery, Draconic Evolution/龙研, Immersive Engineering, Industrial Foregoing, RFTools, Fabric Tech) using `mcmcp machine` and `mcmcp block`. Use when checking power (FE/RF/EU/J/OP/SU/Mana), fluid/chemical tanks, conduits/pipes/filters, machine progress, upgrades/augments, side IO configuration, multiblock formation, Draconic Reactor safety, or why a machine is stalled.
+description: Diagnose, monitor, and inspect modded Minecraft tech, magic, wand/staff, and storage blocks/factories (Mekanism, Thermal Series/CoFH, Powah!, GregTech CEu Modern, Modern Industrialization, Immersive Engineering/沉浸工艺, Functional Storage, Astral Sorcery/星辉魔法, Industrial Foregoing/工业先锋, Useless Mod/无用之物 & Useless Stretcher/无用担架, Ender IO, Pipez, Extended Crafting, Create/机械动力, Oritech/奥瑞科技, Botania/植物魔法, Ars Nouveau/新生魔艺, Iron's Spells 'n Spellbooks/铁魔法, Sophisticated Storage/精妙存储, Sophisticated Backpacks/精妙背包, Modular Machinery/模块化机械/Custom Machinery, Draconic Evolution/龙研, RFTools, Fabric Tech) using `mcmcp machine`, `mcmcp useless`, `mcmcp stretcher`, and `mcmcp block`. Use when checking power (FE/RF/EU/J/OP/SU/Mana/Source/Starlight), fluid/chemical tanks, conduits/pipes/wires/filters/networks, machine progress, upgrades/augments, drawers/controllers, wands/staves, spellbooks/glyphs/cooldowns, backpack/storage contents & upgrades, side IO configuration, multiblock formation, Draconic Reactor safety, or why a machine is stalled.
 ---
 
 # Modded Tech & Magic Machine Diagnostics (`minecraft-mcmcp-tech`)
@@ -11,8 +11,8 @@ Sub-skill of `minecraft-mcmcp`. Works on both client and dedicated server instan
 ```bash
 mcmcp status
 ```
-Check which deep integrations are `enabled: true` (29 ATM10/AE2-ecosystem/tech/magic/storage/quest integrations): `mekanism`, `thermal`, `powah`, `gtceu`, `modern_industrialization`, `industrialforegoing`, `justdirethings` (JDT / Just Dyna Things / JDTE), `enderio`, `pipez`, `create`, `oritech`, `pneumaticcraft`, `extremereactors`, `fluxnetworks`, `ars_nouveau`, `botania`, `productivebees`, `modularmachinery`, `draconicevolution`, `ae2`, `extendedae` (EAE/EAEP), `ae2cs` (水晶科技), `ae2lt` (闪电科技/Thunderbolt), `omnisequence` (万象构序), `neoecoae` (NeoECO), `refinedstorage`, `ftbquests`, `curios`, `jei`.
-For **ANY unlisted mod** (Mystical Agriculture, Occultism, LaserIO, XNet, Modular Routers, SFM, Hostile Neural Networks, Sophisticated/Functional Storage, Iron Furnaces, Actually Additions, EvilCraft, Immersive Engineering, RFTools, etc.), `mcmcp machine inspect` automatically provides a **5-layer universal fallback**: 6-face capability sweep, standard Energy/Fluid/Chemical/Item buffers, safe zero-arg reflection telemetry, structured live NBT summary (`nbt_telemetry`), and `suggested_tool` routing!
+Check which deep integrations are `enabled: true` (38 integrations): `mekanism`, `thermal`, `powah`, `gtceu`, `modern_industrialization`, `immersiveengineering`, `functionalstorage`, `astralsorcery`, `industrialforegoing`, `useless_mod`, `useless_stretcher`, `justdirethings` (JDT / Just Dyna Things / JDTE), `enderio`, `pipez`, `extendedcrafting`, `create`, `oritech`, `pneumaticcraft`, `extremereactors`, `fluxnetworks`, `ars_nouveau`, `irons_spellbooks`, `botania`, `sophisticatedstorage`, `sophisticatedbackpacks`, `productivebees`, `modularmachinery`, `draconicevolution`, `ae2`, `extendedae` (EAE/EAEP), `ae2cs` (水晶科技), `ae2lt` (闪电科技/Thunderbolt), `omnisequence` (万象构序), `neoecoae` (NeoECO), `refinedstorage`, `ftbquests`, `curios`, `jei`.
+For **ANY unlisted mod** (Mystical Agriculture, Occultism, LaserIO, XNet, Modular Routers, SFM, Hostile Neural Networks, Iron Furnaces, Actually Additions, EvilCraft, RFTools, etc.), `mcmcp machine inspect` automatically provides a **5-layer universal fallback**: 6-face capability sweep, standard Energy/Fluid/Chemical/Item buffers, safe zero-arg reflection telemetry, structured live NBT summary (`nbt_telemetry`), and `suggested_tool` routing!
 
 ## Step 2: Locate & Inspect the Machine
 
@@ -58,11 +58,17 @@ mcmcp machine inspect -x 120 -y 65 -z -40 --side east
   mcmcp machine enderio -x 120 -y 65 -z -40
   ```
   Inspect: FE energy, capacitor level, per-side IO config, redstone mode, fluid tanks, crafting task progress, and conduit bundle faces/connections.
-- **Pipez** (item/fluid/energy/gas/universal pipes):
+- **Pipez** (item/fluid/energy/gas/universal pipes & networks):
   ```bash
   mcmcp machine pipez -x 120 -y 65 -z -40
+  mcmcp machine pipez-network -x 120 -y 65 -z -40 --limit 64
   ```
-  Inspect: extracting/disconnected faces, upgrade tier, distribution/redstone/filter mode, filters, cached connections.
+  Inspect: extracting/disconnected faces, upgrade tier, effective transfer rates & tick interval, distribution/redstone/filter mode, filters, cached connections, and full BFS contiguous pipe network scan.
+- **Extended Crafting** (3x3-9x9 Tables, Auto Tables, Combination Core + Pedestals, Quantum Compressor, Ender/Flux Crafter):
+  ```bash
+  mcmcp machine extcraft -x 120 -y 65 -z -40
+  ```
+  Inspect: crafting grid & tier, FE energy, progress, auto-table saved recipes, combination crafting pedestals, compressor target count & catalyst.
 - **Create / 机械动力** (kinetics, tanks, steam boilers, blaze burners, depots):
   ```bash
   mcmcp machine create -x 120 -y 65 -z -40
@@ -88,7 +94,17 @@ mcmcp machine inspect -x 120 -y 65 -z -40 --side east
   mcmcp machine de -x 120 -y 65 -z -40
   ```
   Inspect: Energy Core tier & OP/FE, **Draconic Reactor** temperature / shield charge / saturation / fuel / chaos / fail-safe mode, Fusion Crafting stage & injectors.
-- **Modern Industrialization** (`mcmcp machine mi`), **Industrial Foregoing** (`mcmcp machine if`), **PneumaticCraft** (`mcmcp machine pnc`), **Extreme/Bigger Reactors** (`mcmcp machine reactor`), **Flux Networks** (`mcmcp machine flux`), **Ars Nouveau** (`mcmcp machine ars`), **Productive Bees** (`mcmcp machine bees`): ATM10 flagship integrations covering EU/overclock, Titanium addons, bar pressure/heat, reactor/turbine multiblocks, wireless Flux Networks, Ars source/relays, and bee hives/centrifuges.
+- **Ars Nouveau / 新生魔艺** (`mcmcp machine ars`, `mcmcp machine ars-magic`): Source jars/relays/splitters, Enchanting Apparatus + nearby pedestals, Imbuement, Rituals, Spell Turrets, plus player mana/regen, Spellbook spell slots/glyphs, and unlocked glyphs.
+- **Iron's Spells 'n Spellbooks / 铁魔法** (`mcmcp machine irons`, `mcmcp machine irons-magic`): Player mana, spell attributes, active cooldowns/recasts, equipped Spellbook & scrolls/staves, plus Alchemist Cauldron, Scroll Forge, Inscription Table, Arcane Anvil & Pedestal.
+- **Sophisticated Storage / 精妙存储** (`mcmcp machine sophstorage --search QUERY`): Chests, Barrels, Limited Barrels, Shulker Boxes, Storage Controllers — stack multiplier, upgrades (enabled/disabled), memorized slots, fluid tanks, battery FE, and searchable contents.
+- **Sophisticated Backpacks / [SBP] 精妙背包** (`mcmcp machine sbp --search QUERY`): Equipped/carried backpacks (Curios/Trinkets/armor/inventory) and placed backpack blocks — stack multiplier, upgrades, tanks, battery FE, and searchable contents.
+- **Modern Industrialization** (`mcmcp machine mi`, `mcmcp machine mi-scan`): Singleblocks, multiblocks (EBF, Distillation Tower, Nuclear/Fusion Reactor, Boiler, Large Tank), Barrels/Tanks/Pipes — EU/tier, crafter progress & overclock efficiency, upgrades, orientation, shape validity, nuclear stats, and nearby machine status scan.
+- **Immersive Engineering / 沉浸工艺** (`mcmcp machine ie`, `mcmcp machine ie-wires`): Multiblocks from master or dummy block, Capacitors (energy & side IO), Wire Connectors/Relays, Core Samples, and `GlobalWireNetwork` live topology.
+- **Functional Storage** (`mcmcp machine fs`, `mcmcp machine fs-controller --query STR`): Drawers (1x1/1x2/2x2, Compacting, Fluid, Ender, Armory, Framed), Storage Controllers/Extensions — exact amounts/capacities, lock/void/creative flags, storage/utility upgrades, and searchable controller-wide inventory.
+- **Astral Sorcery / 星辉魔法** (`mcmcp machine astral`, `mcmcp machine astral-progress`): Altars, Lightwells, Attunement Altars, Infusers, Chalices, Crystals, Lenses, Prisms, Celestial Gateways (tier, starlight, constellation, recipes, crystal stats) plus player research progress, constellations, and perks.
+- **Industrial Foregoing / 工业先锋** (`mcmcp machine if`, `mcmcp machine if-mycelial`): FE, Titanium fluid tanks, work bars, speed/efficiency/processing/range addons, redstone mode, working area, laser lenses/depth, plus Mycelial Generator network status.
+- **Useless Mod / 无用之物 & Useless Stretcher / 无用担架** (`mcmcp useless ...`, `mcmcp stretcher ...`): Inspect machines (`useless machine`, `stretcher machine`) AND inspect/configure/execute actions on carried 造化杖 (`EndlessBeafItem`) and extended `WondrousStaffItem` (`wand-inspect`, `wand-config`, `wand-action`, `staff-inspect`, `staff-config`, `staff-action`, including range acceleration fields, speed gears, phase, fluid collect, Apotheosis tables).
+- **PneumaticCraft** (`mcmcp machine pnc`), **Extreme/Bigger Reactors** (`mcmcp machine reactor`), **Flux Networks** (`mcmcp machine flux`), **Productive Bees** (`mcmcp machine bees`): Bar pressure/heat, reactor/turbine multiblocks, wireless Flux Networks, and bee hives/centrifuges.
 - **Just Dire Things / Just Dyna Things / JDTE** (`mcmcp machine jdt`): Inspects `BaseMachineBE` machines, FE energy, fluid tanks, tick speed, area bounds, redstone/filter settings, Goo tier & per-side conversion timers, Solar panels, Anvils, Black Holes, and Paradox machines.
 - **AE2 Ecosystem Addons**:
   - **ExtendedAE / ExtendedAE Plus (EAE/EAEP)** (`mcmcp machine eae`, `mcmcp ae2 eae-scan`): ExPatternProviders, Assembler Matrix clusters, Wireless Connectors/Hubs/Transceivers, Crystal Assemblers, Entity Tickers.

@@ -1,8 +1,10 @@
 package dev.mcmcp.core.tools;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.mcmcp.core.bridge.GameBridge;
 import dev.mcmcp.core.config.McpBridgeConfig;
+import dev.mcmcp.core.config.ModConfigManager;
 import dev.mcmcp.core.mcp.McpTool;
 import dev.mcmcp.core.mcp.McpToolRegistry;
 import dev.mcmcp.core.mcp.McpToolResult;
@@ -25,6 +27,7 @@ public final class CoreToolRegistrar {
         registerPlayerTools(registry, bridge);
         registerActionTools(registry, bridge, config);
         registerUiTools(registry, bridge, config);
+        registerConfigTools(registry, bridge, config);
     }
 
     private static void registerSystemTools(McpToolRegistry registry, GameBridge bridge, McpBridgeConfig config) {
@@ -111,6 +114,82 @@ public final class CoreToolRegistrar {
                 "world",
                 JsonHelper.objectSchema().build(),
                 args -> McpToolResult.json(bridge.getWorldInfo())
+        ));
+
+        registry.register(new McpTool(
+                "mc_list_dimensions",
+                "List all available/loaded dimensions (vanilla + modded) with current dimension indicator, coordinate scale, build height, sky/ceiling/bed/anchor flags, weather/time, spawn point, and players in each dimension.",
+                "world",
+                JsonHelper.objectSchema()
+                        .stringProp("filter", "Optional case-insensitive substring filter matching dimension ID (e.g. 'nether', 'twilight', 'allthemodium')")
+                        .build(),
+                args -> McpToolResult.json(bridge.listDimensions(JsonHelper.getString(args, "filter", null)))
+        ));
+
+        registry.register(new McpTool(
+                "mc_locate_biome",
+                "Locate the nearest biome by exact ID (e.g. 'minecraft:cherry_grove'), tag (e.g. '#minecraft:is_forest'), or partial name (e.g. 'cherry'). Optionally target another dimension, specify origin (x,y,z), or pass list_only=true to browse registered biomes.",
+                "world",
+                JsonHelper.objectSchema()
+                        .stringProp("biome", "Biome ID (e.g. 'minecraft:desert'), #tag (e.g. '#minecraft:is_jungle'), or substring filter (required unless list_only=true)")
+                        .stringProp("dimension", "Optional target dimension ID (e.g. 'minecraft:the_nether'; defaults to current dimension)")
+                        .intProp("x", "Optional origin X coordinate (defaults to player X, or 0 in another dimension)")
+                        .intProp("y", "Optional origin Y coordinate (defaults to player Y, or 64 in another dimension)")
+                        .intProp("z", "Optional origin Z coordinate (defaults to player Z, or 0 in another dimension)")
+                        .intProp("radius", "Search radius in blocks (default 6400, max 16000)")
+                        .intProp("horizontal_step", "Horizontal sampling step in blocks (default 32, range 8..128)")
+                        .intProp("vertical_step", "Vertical sampling step in blocks (default 64, range 16..128)")
+                        .boolProp("list_only", "If true, list matching registered biome IDs without searching terrain (default false)")
+                        .build(),
+                args -> {
+                    String biome = JsonHelper.getString(args, "biome", null);
+                    boolean listOnly = JsonHelper.getBoolean(args, "list_only", false);
+                    if (!listOnly && (biome == null || biome.isBlank())) {
+                        return McpToolResult.error("Parameter 'biome' is required unless list_only=true.");
+                    }
+                    int radius = Math.max(64, Math.min(JsonHelper.getInt(args, "radius", 6400), 16000));
+                    int hStep = Math.max(8, Math.min(JsonHelper.getInt(args, "horizontal_step", 32), 128));
+                    int vStep = Math.max(16, Math.min(JsonHelper.getInt(args, "vertical_step", 64), 128));
+                    return McpToolResult.json(bridge.locateBiome(
+                            biome,
+                            JsonHelper.getString(args, "dimension", null),
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            radius, hStep, vStep, listOnly));
+                }
+        ));
+
+        registry.register(new McpTool(
+                "mc_locate_structure",
+                "Locate the nearest structure by exact ID (e.g. 'minecraft:fortress'), #tag (e.g. '#minecraft:village'), or partial name (e.g. 'village', 'ancient_city'). Optionally target another dimension, specify origin (x,y,z), skip already-explored chunks, or pass list_only=true to browse registered structures.",
+                "world",
+                JsonHelper.objectSchema()
+                        .stringProp("structure", "Structure ID (e.g. 'minecraft:stronghold'), #tag (e.g. '#minecraft:village'), or substring filter (required unless list_only=true)")
+                        .stringProp("dimension", "Optional target dimension ID (e.g. 'minecraft:the_nether'; defaults to current dimension)")
+                        .intProp("x", "Optional origin X coordinate (defaults to player X, or 0 in another dimension)")
+                        .intProp("y", "Optional origin Y coordinate (defaults to player Y, or 64 in another dimension)")
+                        .intProp("z", "Optional origin Z coordinate (defaults to player Z, or 0 in another dimension)")
+                        .intProp("radius_chunks", "Search radius in chunks (default 100 = 1600 blocks, max 250)")
+                        .boolProp("skip_explored", "Skip structures in already-generated chunks (default false)")
+                        .boolProp("list_only", "If true, list matching registered structure IDs without searching terrain (default false)")
+                        .build(),
+                args -> {
+                    String structure = JsonHelper.getString(args, "structure", null);
+                    boolean listOnly = JsonHelper.getBoolean(args, "list_only", false);
+                    if (!listOnly && (structure == null || structure.isBlank())) {
+                        return McpToolResult.error("Parameter 'structure' is required unless list_only=true.");
+                    }
+                    int radiusChunks = Math.max(1, Math.min(JsonHelper.getInt(args, "radius_chunks", 100), 250));
+                    boolean skipExplored = JsonHelper.getBoolean(args, "skip_explored", false);
+                    return McpToolResult.json(bridge.locateStructure(
+                            structure,
+                            JsonHelper.getString(args, "dimension", null),
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            radiusChunks, skipExplored, listOnly));
+                }
         ));
     }
 
@@ -275,15 +354,28 @@ public final class CoreToolRegistrar {
     private static void registerActionTools(McpToolRegistry registry, GameBridge bridge, McpBridgeConfig config) {
         registry.register(new McpTool(
                 "mc_execute_command",
-                "Execute a Minecraft slash command (leading '/' optional).",
+                "Execute a Minecraft slash command (leading '/' optional). On singleplayer/dedicated server, runs via the server command dispatcher with full output feedback capture, return value, and optional dimension/position overrides. On remote multiplayer servers (or when as_client=true), sends via the client command packet.",
                 "action",
                 JsonHelper.objectSchema()
-                        .stringPropRequired("command", "Command to execute, e.g. 'time set day' or '/tp @s 0 100 0'")
+                        .stringPropRequired("command", "Command to execute, e.g. 'time set day', 'seed', 'tp @s 0 100 0', or 'locate biome minecraft:cherry_grove'")
+                        .stringProp("dimension", "Optional dimension ID to execute the command in (e.g. 'minecraft:the_nether'; server-side only)")
+                        .numberProp("x", "Optional execution origin X coordinate (server-side only)")
+                        .numberProp("y", "Optional execution origin Y coordinate (server-side only)")
+                        .numberProp("z", "Optional execution origin Z coordinate (server-side only)")
+                        .boolProp("as_console", "Run from server console context instead of the player's entity/position (default false)")
+                        .boolProp("as_client", "Force sending through the client chat command packet instead of the integrated server dispatcher (default false)")
                         .build(),
                 args -> {
                     if (!config.allowCommands) return McpToolResult.error("Commands are disabled in mcmcp.json");
                     String cmd = JsonHelper.getString(args, "command", "");
-                    return McpToolResult.json(bridge.executeCommand(cmd));
+                    return McpToolResult.json(bridge.executeCommand(
+                            cmd,
+                            JsonHelper.getString(args, "dimension", null),
+                            JsonHelper.getNullableDouble(args, "x"),
+                            JsonHelper.getNullableDouble(args, "y"),
+                            JsonHelper.getNullableDouble(args, "z"),
+                            JsonHelper.getBoolean(args, "as_client", false),
+                            JsonHelper.getBoolean(args, "as_console", false)));
                 }
         ));
 
@@ -302,23 +394,29 @@ public final class CoreToolRegistrar {
 
         registry.register(new McpTool(
                 "mc_player_look",
-                "Set player camera look direction either by explicit (yaw, pitch) OR by aiming at a world coordinate (target_x, target_y, target_z).",
+                "Rotate player camera direction by absolute (yaw, pitch), relative (delta_yaw, delta_pitch), aiming at a world coordinate (target_x, target_y, target_z), or aiming at an entity_id.",
                 "action",
                 JsonHelper.objectSchema()
-                        .numberProp("yaw", "Target yaw in degrees")
-                        .numberProp("pitch", "Target pitch in degrees (-90..90)")
+                        .numberProp("yaw", "Absolute target yaw in degrees")
+                        .numberProp("pitch", "Absolute target pitch in degrees (-90..90)")
+                        .numberProp("delta_yaw", "Relative yaw offset to add in degrees (e.g. +90 turn right, -90 turn left)")
+                        .numberProp("delta_pitch", "Relative pitch offset to add in degrees (e.g. -15 look up, +15 look down)")
                         .numberProp("target_x", "World X coordinate to look at")
                         .numberProp("target_y", "World Y coordinate to look at")
                         .numberProp("target_z", "World Z coordinate to look at")
+                        .intProp("entity_id", "Entity numeric ID to look at")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
                     return McpToolResult.json(bridge.playerLook(
                             JsonHelper.getNullableDouble(args, "yaw"),
                             JsonHelper.getNullableDouble(args, "pitch"),
+                            JsonHelper.getNullableDouble(args, "delta_yaw"),
+                            JsonHelper.getNullableDouble(args, "delta_pitch"),
                             JsonHelper.getNullableDouble(args, "target_x"),
                             JsonHelper.getNullableDouble(args, "target_y"),
-                            JsonHelper.getNullableDouble(args, "target_z")));
+                            JsonHelper.getNullableDouble(args, "target_z"),
+                            JsonHelper.getNullableInt(args, "entity_id")));
                 }
         ));
 
@@ -366,67 +464,143 @@ public final class CoreToolRegistrar {
 
         registry.register(new McpTool(
                 "mc_interact_block",
-                "Right-click / interact with a block at (x, y, z) to open its GUI, press buttons, place blocks, etc.",
+                "Right-click (or left-click) a block/machine at (x, y, z) or the block under crosshair, with optional Shift/sneak modifier, hand selection, and hold duration.",
                 "action",
                 JsonHelper.objectSchema()
-                        .intPropRequired("x", "Block X")
-                        .intPropRequired("y", "Block Y")
-                        .intPropRequired("z", "Block Z")
+                        .intProp("x", "Block X (omit x/y/z to target crosshair block)")
+                        .intProp("y", "Block Y")
+                        .intProp("z", "Block Z")
+                        .enumProp("button", "Mouse button: 'right' (default) or 'left'", List.of("right", "left"), false)
                         .enumProp("face", "Block face to click (default 'up')", List.of("up", "down", "north", "south", "east", "west"), false)
                         .enumProp("hand", "Hand to use (default 'main')", List.of("main", "off"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while clicking the block (default false)")
                         .boolProp("look_at", "Rotate player to face the block first (default true)")
+                        .intProp("hold_ticks", "Optional hold duration in ticks (default 0/1 = single click, >1 holds click)")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
-                    return McpToolResult.json(bridge.interactBlock(
-                            JsonHelper.getInt(args, "x", 0),
-                            JsonHelper.getInt(args, "y", 0),
-                            JsonHelper.getInt(args, "z", 0),
+                    String button = JsonHelper.getString(args, "button", "right");
+                    int holdTicks = JsonHelper.getInt(args, "hold_ticks", 0);
+                    return McpToolResult.json(bridge.clickBlock(
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            button,
                             JsonHelper.getString(args, "face", "up"),
                             JsonHelper.getString(args, "hand", "main"),
-                            JsonHelper.getBoolean(args, "look_at", true)));
+                            JsonHelper.getBoolean(args, "sneak", false),
+                            JsonHelper.getBoolean(args, "look_at", true),
+                            holdTicks));
+                }
+        ));
+
+        registry.register(new McpTool(
+                "mc_click_block",
+                "Left-click or right-click a block/machine (with or without Shift/sneak), either at (x, y, z) or on the block currently looked at.",
+                "action",
+                JsonHelper.objectSchema()
+                        .intProp("x", "Block X (omit x/y/z to target crosshair block)")
+                        .intProp("y", "Block Y")
+                        .intProp("z", "Block Z")
+                        .enumProp("button", "Mouse button: 'right' (default) or 'left'", List.of("right", "left"), false)
+                        .enumProp("face", "Block face to click (default 'up')", List.of("up", "down", "north", "south", "east", "west"), false)
+                        .enumProp("hand", "Hand to use for right-click (default 'main')", List.of("main", "off"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while clicking (default false)")
+                        .boolProp("look_at", "Rotate player to face the block first (default true)")
+                        .intProp("hold_ticks", "Optional ticks to keep holding mouse button (default 1 = single click, max 200)")
+                        .build(),
+                args -> {
+                    if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
+                    return McpToolResult.json(bridge.clickBlock(
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            JsonHelper.getString(args, "button", "right"),
+                            JsonHelper.getString(args, "face", "up"),
+                            JsonHelper.getString(args, "hand", "main"),
+                            JsonHelper.getBoolean(args, "sneak", false),
+                            JsonHelper.getBoolean(args, "look_at", true),
+                            JsonHelper.getInt(args, "hold_ticks", 1)));
                 }
         ));
 
         registry.register(new McpTool(
                 "mc_interact_entity",
-                "Right-click / interact with an entity by its entity_id (from mc_get_nearby_entities or mc_get_player_info).",
+                "Right-click / interact with an entity by its entity_id (with optional Shift/sneak and look_at).",
                 "action",
                 JsonHelper.objectSchema()
                         .intPropRequired("entity_id", "Target entity numeric ID")
                         .enumProp("hand", "Hand to use (default 'main')", List.of("main", "off"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while interacting (default false)")
+                        .boolProp("look_at", "Rotate player to face the entity first (default true)")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
                     return McpToolResult.json(bridge.interactEntity(
                             JsonHelper.getInt(args, "entity_id", -1),
-                            JsonHelper.getString(args, "hand", "main")));
+                            JsonHelper.getString(args, "hand", "main"),
+                            JsonHelper.getBoolean(args, "sneak", false),
+                            JsonHelper.getBoolean(args, "look_at", true)));
                 }
         ));
 
         registry.register(new McpTool(
                 "mc_use_item",
-                "Use the item currently held in the player's main or off hand (right-click in air).",
+                "Use the held item with left or right click, with or without Shift/sneak, targeting air, a block (by coordinates or crosshair), or an entity (by entity_id or crosshair).",
                 "action",
                 JsonHelper.objectSchema()
-                        .enumProp("hand", "Hand to use (default 'main')", List.of("main", "off"), false)
+                        .enumProp("hand", "Hand to use: 'main' (default) or 'off'", List.of("main", "off"), false)
+                        .enumProp("button", "Mouse button: 'right' (default) or 'left'", List.of("right", "left"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while using item (default false)")
+                        .enumProp("target_type", "Target mode: 'air' (default unless coords/entity_id given), 'block', or 'entity'", List.of("air", "block", "entity"), false)
+                        .intProp("x", "Target block X (when target_type='block')")
+                        .intProp("y", "Target block Y (when target_type='block')")
+                        .intProp("z", "Target block Z (when target_type='block')")
+                        .enumProp("face", "Target block face (default 'up')", List.of("up", "down", "north", "south", "east", "west"), false)
+                        .intProp("entity_id", "Target entity ID (when target_type='entity')")
+                        .boolProp("look_at", "Rotate player toward target block/entity first (default true)")
+                        .intProp("hold_ticks", "Optional ticks to keep holding the button (e.g. bow charge, eating, mining; max 200)")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
-                    return McpToolResult.json(bridge.useItem(JsonHelper.getString(args, "hand", "main")));
+                    return McpToolResult.json(bridge.useItem(
+                            JsonHelper.getString(args, "hand", "main"),
+                            JsonHelper.getString(args, "button", "right"),
+                            JsonHelper.getBoolean(args, "sneak", false),
+                            JsonHelper.getString(args, "target_type", null),
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            JsonHelper.getString(args, "face", "up"),
+                            JsonHelper.getNullableInt(args, "entity_id"),
+                            JsonHelper.getBoolean(args, "look_at", true),
+                            JsonHelper.getInt(args, "hold_ticks", 0)));
                 }
         ));
 
         registry.register(new McpTool(
                 "mc_attack",
-                "Attack a specific entity by entity_id, or left-click/swing at whatever is currently targeted.",
+                "Left-click / attack an entity by entity_id, left-click a block at (x, y, z), or swing at whatever is currently targeted, with optional Shift/sneak.",
                 "action",
                 JsonHelper.objectSchema()
-                        .intProp("entity_id", "Optional entity ID to attack; if omitted attacks crosshair target")
+                        .intProp("entity_id", "Optional entity ID to attack")
+                        .intProp("x", "Optional block X to left-click/start breaking")
+                        .intProp("y", "Optional block Y")
+                        .intProp("z", "Optional block Z")
+                        .enumProp("face", "Block face for block left-click (default 'up')", List.of("up", "down", "north", "south", "east", "west"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while attacking (default false)")
+                        .boolProp("look_at", "Rotate player toward target first (default true)")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
-                    return McpToolResult.json(bridge.attack(JsonHelper.getNullableInt(args, "entity_id")));
+                    return McpToolResult.json(bridge.attack(
+                            JsonHelper.getNullableInt(args, "entity_id"),
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            JsonHelper.getString(args, "face", "up"),
+                            JsonHelper.getBoolean(args, "sneak", false),
+                            JsonHelper.getBoolean(args, "look_at", true)));
                 }
         ));
 
@@ -470,16 +644,19 @@ public final class CoreToolRegistrar {
 
         registry.register(new McpTool(
                 "mc_ui_click",
-                "Click inside the current Minecraft UI screen like a human player: moves real mouse cursor then dispatches click+release by GUI coordinates (x, y), slot_index, widget_index, or widget_text (supports buttons, tabs, fluid tanks, slots, etc.).",
+                "Click inside the current Minecraft UI screen like a human player: moves real mouse cursor then dispatches click+release by GUI coordinates (x, y), slot_index, widget_index, or widget_text (supports buttons, tabs, fluid tanks, slots, etc., plus optional Shift/Ctrl/Alt modifiers).",
                 "ui",
                 JsonHelper.objectSchema()
                         .numberProp("x", "GUI X coordinate")
                         .numberProp("y", "GUI Y coordinate")
                         .intProp("slot_index", "Container menu slot index from mc_get_ui_info")
                         .intProp("widget_index", "Widget index from mc_get_ui_info")
-                        .stringProp("widget_text", "Case-insensitive substring matching widget text/label/id")
+                        .stringProp("widget_text", "Case-insensitive substring matching widget text/label/id/tooltip")
                         .intProp("button", "Mouse button: 0=left (default), 1=right, 2=middle")
                         .boolProp("double_click", "Dispatch double click (default false)")
+                        .boolProp("shift", "Hold Shift modifier during click (works with Screen.hasShiftDown() across all modded UIs)")
+                        .boolProp("ctrl", "Hold Ctrl modifier during click")
+                        .boolProp("alt", "Hold Alt modifier during click")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
@@ -490,7 +667,10 @@ public final class CoreToolRegistrar {
                             JsonHelper.getNullableInt(args, "slot_index"),
                             JsonHelper.getString(args, "widget_text", null),
                             JsonHelper.getInt(args, "button", 0),
-                            JsonHelper.getBoolean(args, "double_click", false)));
+                            JsonHelper.getBoolean(args, "double_click", false),
+                            JsonHelper.getBoolean(args, "shift", false),
+                            JsonHelper.getBoolean(args, "ctrl", false),
+                            JsonHelper.getBoolean(args, "alt", false)));
                 }
         ));
 
@@ -604,13 +784,16 @@ public final class CoreToolRegistrar {
 
         registry.register(new McpTool(
                 "mc_ui_scroll",
-                "Scroll the mouse wheel inside the currently open UI screen at (x, y).",
+                "Scroll the mouse wheel inside the currently open UI screen at (x, y), with optional Shift/Ctrl/Alt modifiers.",
                 "ui",
                 JsonHelper.objectSchema()
                         .numberProp("x", "GUI X coordinate (defaults to screen center)")
                         .numberProp("y", "GUI Y coordinate (defaults to screen center)")
                         .numberProp("delta_x", "Horizontal scroll delta (default 0)")
                         .numberProp("delta_y", "Vertical scroll delta (positive = up, negative = down, default -1)")
+                        .boolProp("shift", "Hold Shift modifier during scroll")
+                        .boolProp("ctrl", "Hold Ctrl modifier during scroll")
+                        .boolProp("alt", "Hold Alt modifier during scroll")
                         .build(),
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
@@ -618,7 +801,39 @@ public final class CoreToolRegistrar {
                             JsonHelper.getNullableDouble(args, "x"),
                             JsonHelper.getNullableDouble(args, "y"),
                             JsonHelper.getDouble(args, "delta_x", 0.0),
-                            JsonHelper.getDouble(args, "delta_y", -1.0)));
+                            JsonHelper.getDouble(args, "delta_y", -1.0),
+                            JsonHelper.getBoolean(args, "shift", false),
+                            JsonHelper.getBoolean(args, "ctrl", false),
+                            JsonHelper.getBoolean(args, "alt", false)));
+                }
+        ));
+
+        registry.register(new McpTool(
+                "mc_ui_open",
+                "Open a UI screen: player 'inventory', 'pause' menu, a machine/container 'block' at (x,y,z) or crosshair, an 'entity' UI (villager/chest-boat/etc.), or a held 'item' GUI (backpack/wireless terminal/wand).",
+                "ui",
+                JsonHelper.objectSchema()
+                        .enumProp("type", "UI type to open: 'inventory', 'pause', 'block', 'entity', or 'item' (auto-detected if omitted)",
+                                List.of("inventory", "pause", "block", "entity", "item"), false)
+                        .intProp("x", "Target block X (for type='block')")
+                        .intProp("y", "Target block Y (for type='block')")
+                        .intProp("z", "Target block Z (for type='block')")
+                        .intProp("entity_id", "Target entity ID (for type='entity')")
+                        .enumProp("face", "Block face (default 'up')", List.of("up", "down", "north", "south", "east", "west"), false)
+                        .enumProp("hand", "Hand to use (default 'main')", List.of("main", "off"), false)
+                        .boolProp("sneak", "Hold Shift/sneak while opening (default false)")
+                        .build(),
+                args -> {
+                    if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
+                    return McpToolResult.json(bridge.openUi(
+                            JsonHelper.getString(args, "type", null),
+                            JsonHelper.getNullableInt(args, "x"),
+                            JsonHelper.getNullableInt(args, "y"),
+                            JsonHelper.getNullableInt(args, "z"),
+                            JsonHelper.getNullableInt(args, "entity_id"),
+                            JsonHelper.getString(args, "face", "up"),
+                            JsonHelper.getString(args, "hand", "main"),
+                            JsonHelper.getBoolean(args, "sneak", false)));
                 }
         ));
 
@@ -630,6 +845,100 @@ public final class CoreToolRegistrar {
                 args -> {
                     if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
                     return McpToolResult.json(bridge.uiClose());
+                }
+        ));
+    }
+
+    private static void registerConfigTools(McpToolRegistry registry, GameBridge bridge, McpBridgeConfig config) {
+        registry.register(new McpTool(
+                "mc_config_list",
+                "List all mod configurations across NeoForge/Forge live ModConfigs and disk config files (config/, <world>/serverconfig/, defaultconfigs/) in TOML, JSON/JSON5, properties/cfg, and YAML.",
+                "config",
+                JsonHelper.objectSchema()
+                        .stringProp("mod_id", "Optional filter by mod ID substring")
+                        .stringProp("query", "Optional substring filter matching file path, name, or mod ID")
+                        .enumProp("scope", "Filter by config scope/type: 'all' (default), 'common', 'client', 'server', 'startup', 'config', 'serverconfig', 'defaultconfigs'",
+                                List.of("all", "common", "client", "server", "startup", "config", "serverconfig", "defaultconfigs"), false)
+                        .stringProp("format", "Optional format filter (e.g. 'toml', 'json', 'json5', 'properties')")
+                        .build(),
+                args -> McpToolResult.json(ModConfigManager.listConfigs(
+                        bridge,
+                        JsonHelper.getString(args, "mod_id", null),
+                        JsonHelper.getString(args, "query", null),
+                        JsonHelper.getString(args, "scope", "all"),
+                        JsonHelper.getString(args, "format", null)))
+        ));
+
+        registry.register(new McpTool(
+                "mc_config_get",
+                "Read a mod configuration by relative file path or mod_id, returning parsed structured values, live in-memory values (if NeoForge/Forge ModConfig), and optionally raw text.",
+                "config",
+                JsonHelper.objectSchema()
+                        .stringProp("file", "Config file ID from mc_config_list (e.g. 'mcmcp.json', 'useless_mod-common.toml', 'serverconfig/foo-server.toml')")
+                        .stringProp("mod_id", "Mod ID to resolve config automatically if 'file' is omitted")
+                        .enumProp("type", "Optional config type disambiguator when using mod_id: 'common', 'client', 'server', 'startup'",
+                                List.of("common", "client", "server", "startup"), false)
+                        .boolProp("include_raw", "Include raw file text content (default false)")
+                        .build(),
+                args -> McpToolResult.json(ModConfigManager.getConfig(
+                        bridge,
+                        JsonHelper.getString(args, "file", null),
+                        JsonHelper.getString(args, "mod_id", null),
+                        JsonHelper.getString(args, "type", null),
+                        JsonHelper.getBoolean(args, "include_raw", false)))
+        ));
+
+        registry.register(new McpTool(
+                "mc_config_form",
+                "View a mod configuration as a structured form schema grouped by sections, showing every field's dotted path, type, current value, default value, min/max range, enum allowed_values, comments, and restart requirements.",
+                "config",
+                JsonHelper.objectSchema()
+                        .stringProp("file", "Config file ID from mc_config_list")
+                        .stringProp("mod_id", "Mod ID to resolve config automatically if 'file' is omitted")
+                        .enumProp("type", "Optional config type when using mod_id: 'common', 'client', 'server', 'startup'",
+                                List.of("common", "client", "server", "startup"), false)
+                        .stringProp("section", "Optional substring filter on section name")
+                        .stringProp("query", "Optional substring filter on field path, label, or comment")
+                        .build(),
+                args -> McpToolResult.json(ModConfigManager.getConfigForm(
+                        bridge,
+                        JsonHelper.getString(args, "file", null),
+                        JsonHelper.getString(args, "mod_id", null),
+                        JsonHelper.getString(args, "type", null),
+                        JsonHelper.getString(args, "section", null),
+                        JsonHelper.getString(args, "query", null)))
+        ));
+
+        registry.register(new McpTool(
+                "mc_config_set",
+                "Modify and save one or more values in a mod configuration (updates live NeoForge/Forge ModConfig in-memory + saves to disk preserving comments for TOML/properties, or pretty-prints JSON). Validates against live ModConfigSpec ranges/types when available.",
+                "config",
+                JsonHelper.objectSchema()
+                        .stringProp("file", "Config file ID from mc_config_list")
+                        .stringProp("mod_id", "Mod ID to resolve config automatically if 'file' is omitted")
+                        .enumProp("type", "Optional config type when using mod_id: 'common', 'client', 'server', 'startup'",
+                                List.of("common", "client", "server", "startup"), false)
+                        .stringProp("path", "Single dotted config key path to update (e.g. 'general.maxRange' or 'allowActions')")
+                        .anyProp("value", "New value for single 'path' (boolean, integer, number, string, or array)")
+                        .objectProp("updates", "Batch map of dotted key paths to new values, e.g. {\"a.b\": 10, \"a.c\": true}")
+                        .boolProp("create_backup", "Create a .bak backup file before saving (default false)")
+                        .boolProp("dry_run", "Validate changes without modifying live config or writing to disk (default false)")
+                        .build(),
+                args -> {
+                    if (!config.allowActions) return McpToolResult.error("Actions are disabled in mcmcp.json");
+                    JsonElement singleVal = args.has("value") ? args.get("value") : null;
+                    JsonObject batch = (args.has("updates") && args.get("updates").isJsonObject())
+                            ? args.getAsJsonObject("updates") : null;
+                    return McpToolResult.json(ModConfigManager.setConfigValues(
+                            bridge,
+                            JsonHelper.getString(args, "file", null),
+                            JsonHelper.getString(args, "mod_id", null),
+                            JsonHelper.getString(args, "type", null),
+                            JsonHelper.getString(args, "path", null),
+                            singleVal,
+                            batch,
+                            JsonHelper.getBoolean(args, "create_backup", false),
+                            JsonHelper.getBoolean(args, "dry_run", false)));
                 }
         ));
     }

@@ -212,14 +212,31 @@ def test_cli_commands_and_screenshot_save(tmp_path: Path, monkeypatch: pytest.Mo
         for subcmd, expected_tool in [
             ("enderio", "enderio_get_block_info"),
             ("pipez", "pipez_get_pipe_info"),
+            ("pipez-network", "pipez_scan_network"),
+            ("extcraft", "extcraft_get_block_info"),
             ("create", "create_get_block_info"),
             ("oritech", "oritech_get_machine_info"),
             ("botania", "botania_get_block_info"),
             ("mm", "mm_get_machine_info"),
             ("de", "de_get_block_info"),
             ("mi", "mi_get_machine_info"),
+            ("mi-scan", "mi_scan_machines"),
+            ("ie", "ie_get_block_info"),
+            ("ie-wires", "ie_get_wire_network"),
+            ("fs", "fs_inspect_drawer"),
+            ("fs-controller", "fs_controller_inventory"),
+            ("astral", "astral_get_block_info"),
+            ("astral-progress", "astral_get_player_progress"),
             ("if", "if_get_machine_info"),
+            ("if-mycelial", "if_get_mycelial_network"),
+            ("useless", "useless_inspect_machine"),
+            ("stretcher", "stretcher_inspect_machine"),
             ("ars", "ars_get_block_info"),
+            ("ars-magic", "ars_get_player_magic"),
+            ("irons", "irons_get_block_info"),
+            ("irons-magic", "irons_get_player_magic"),
+            ("sophstorage", "sophstorage_inspect"),
+            ("sbp", "sbp_inspect_backpacks"),
             ("pnc", "pnc_get_block_info"),
             ("reactor", "reactor_get_info"),
             ("flux", "flux_get_info"),
@@ -234,6 +251,65 @@ def test_cli_commands_and_screenshot_save(tmp_path: Path, monkeypatch: pytest.Mo
             res = runner.invoke(main, ["--token", "secret-xyz", "machine", subcmd])
             assert res.exit_code == 0, res.output
             assert json.loads(res.output)["tool"] == expected_tool
+
+        # world dimensions, locate-biome, locate-structure & enhanced cmd run
+        res = runner.invoke(main, ["--token", "secret-xyz", "world", "dimensions", "--filter", "nether"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_list_dimensions"
+        assert payload["args"]["filter"] == "nether"
+
+        res = runner.invoke(
+            main,
+            [
+                "--token", "secret-xyz", "world", "locate-biome", "cherry_grove",
+                "--dimension", "minecraft:overworld", "-x", "100", "-y", "64", "-z", "-50", "--radius", "4000",
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_locate_biome"
+        assert payload["args"]["biome"] == "cherry_grove"
+        assert payload["args"]["dimension"] == "minecraft:overworld"
+        assert payload["args"]["radius"] == 4000
+
+        res = runner.invoke(
+            main,
+            [
+                "--token", "secret-xyz", "world", "locate-structure", "#minecraft:village",
+                "--radius-chunks", "80", "--skip-explored",
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_locate_structure"
+        assert payload["args"]["structure"] == "#minecraft:village"
+        assert payload["args"]["radius_chunks"] == 80
+        assert payload["args"]["skip_explored"] is True
+
+        res = runner.invoke(
+            main,
+            [
+                "--token", "secret-xyz", "cmd", "run", "time query daytime",
+                "--dimension", "minecraft:the_nether", "--as-console",
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_execute_command"
+        assert payload["args"]["command"] == "time query daytime"
+        assert payload["args"]["dimension"] == "minecraft:the_nether"
+        assert payload["args"]["as_console"] is True
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "machine", "sbp", "--search", "diamond", "--placed-only"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "sbp_inspect_backpacks"
+        assert payload["args"]["search"] == "diamond"
+        assert payload["args"]["include_carried"] is False
 
         res = runner.invoke(main, ["--token", "secret-xyz", "rs", "submit", "--target", "minecraft:iron_ingot", "--amount", "32"])
         assert res.exit_code == 0, res.output
@@ -302,6 +378,119 @@ def test_cli_commands_and_screenshot_save(tmp_path: Path, monkeypatch: pytest.Mo
             res = runner.invoke(main, ["--token", "secret-xyz", "ae2", subcmd])
             assert res.exit_code == 0, res.output
             assert json.loads(res.output)["tool"] == expected_tool
+
+        # config commands
+        res = runner.invoke(main, ["--token", "secret-xyz", "config", "list", "--scope", "common", "--format", "toml"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_config_list"
+        assert payload["args"]["scope"] == "common"
+        assert payload["args"]["format"] == "toml"
+
+        res = runner.invoke(main, ["--token", "secret-xyz", "config", "form", "useless_mod-common.toml", "--section", "general"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_config_form"
+        assert payload["args"]["file"] == "useless_mod-common.toml"
+        assert payload["args"]["section"] == "general"
+
+        res = runner.invoke(
+            main,
+            [
+                "--token", "secret-xyz", "config", "set", "useless_mod-common.toml",
+                "--path", "general.maxSpeed", "--value", "64", "--dry-run",
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_config_set"
+        assert payload["args"]["path"] == "general.maxSpeed"
+        assert payload["args"]["value"] == 64
+        assert payload["args"]["dry_run"] is True
+
+        # expanded player & ui open commands
+        res = runner.invoke(main, ["--token", "secret-xyz", "player", "look", "--delta-yaw", "90", "--delta-pitch", "-15"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_player_look"
+        assert payload["args"]["delta_yaw"] == 90.0
+        assert payload["args"]["delta_pitch"] == -15.0
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "player", "click-block", "-x", "1", "-y", "64", "-z", "2", "--button", "left", "--sneak"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_click_block"
+        assert payload["args"]["button"] == "left"
+        assert payload["args"]["sneak"] is True
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "player", "use", "--button", "right", "--sneak", "--target", "block", "-x", "1", "-y", "64", "-z", "2"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_use_item"
+        assert payload["args"]["sneak"] is True
+        assert payload["args"]["target_type"] == "block"
+
+        res = runner.invoke(main, ["--token", "secret-xyz", "ui", "open", "--type", "inventory"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "mc_ui_open"
+        assert payload["args"]["type"] == "inventory"
+
+        # useless mod & useless stretcher wand/staff commands
+        res = runner.invoke(main, ["--token", "secret-xyz", "useless", "wand-inspect", "--slot", "mainhand"])
+        assert res.exit_code == 0, res.output
+        assert json.loads(res.output)["tool"] == "useless_wand_inspect"
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "useless", "wand-config", "--mode", "time_acceleration", "--enabled", "--enchant", "fortune"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "useless_wand_configure"
+        assert payload["args"]["mode"] == "time_acceleration"
+        assert payload["args"]["enabled"] is True
+        assert payload["args"]["enchant_mode"] == "fortune"
+
+        res = runner.invoke(main, ["--token", "secret-xyz", "useless", "wand-action", "use_on_block", "-x", "5", "-y", "64", "-z", "5", "--sneak"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "useless_wand_action"
+        assert payload["args"]["action"] == "use_on_block"
+        assert payload["args"]["sneak"] is True
+
+        res = runner.invoke(main, ["--token", "secret-xyz", "stretcher", "staff-inspect", "--no-range-fields"])
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "stretcher_staff_inspect"
+        assert payload["args"]["include_range_fields"] is False
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "stretcher", "staff-config", "--speed", "64", "--mode", "permanent", "apotheosis_eterna=50"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "stretcher_staff_configure"
+        assert payload["args"]["speed"] == 64
+        assert payload["args"]["mode"] == "permanent"
+        assert payload["args"]["apotheosis_eterna"] == 50
+
+        res = runner.invoke(
+            main,
+            ["--token", "secret-xyz", "stretcher", "staff-action", "accelerate_block", "-x", "10", "-y", "65", "-z", "-3", "--speed", "32"],
+        )
+        assert res.exit_code == 0, res.output
+        payload = json.loads(res.output)
+        assert payload["tool"] == "stretcher_staff_action"
+        assert payload["args"]["action"] == "accelerate_block"
+        assert payload["args"]["speed"] == 32
 
         # generic dynamic call
         res = runner.invoke(main, ["--token", "secret-xyz", "call", "ftbquests_list_quests", "status=available", "limit=20"])

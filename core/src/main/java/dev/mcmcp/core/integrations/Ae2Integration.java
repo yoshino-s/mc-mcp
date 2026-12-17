@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class Ae2Integration implements ModIntegration {
 
+    private static final String I_IN_WORLD_GRID_NODE_HOST = "appeng.api.networking.IInWorldGridNodeHost";
     private static final String I_GRID_HOST = "appeng.api.networking.IGridHost";
     private static final String I_GRID_NODE = "appeng.api.networking.IGridNode";
     private static final String I_ACTION_HOST = "appeng.api.networking.security.IActionHost";
@@ -98,7 +99,10 @@ public final class Ae2Integration implements ModIntegration {
 
     @Override
     public boolean isAvailable(GameBridge bridge) {
-        return bridge.isModLoaded("ae2") && ReflectUtil.findClass(I_GRID_HOST) != null;
+        return bridge.isModLoaded("ae2")
+                && (ReflectUtil.findClass(I_IN_WORLD_GRID_NODE_HOST) != null
+                || ReflectUtil.findClass(I_GRID_HOST) != null
+                || ReflectUtil.findClass(I_GRID_NODE) != null);
     }
 
     @Override
@@ -434,24 +438,50 @@ public final class Ae2Integration implements ModIntegration {
     private GridRef extractGridFromPos(GameBridge bridge, Object level, int x, int y, int z, String source) {
         Object be = IntegrationHelper.getBlockEntityAt(level, x, y, z);
         if (be == null) return null;
-        Class<?> gridHostCls = ReflectUtil.findClass(I_GRID_HOST);
-        if (gridHostCls == null || !gridHostCls.isInstance(be)) return null;
-
-        Object node = ReflectUtil.invoke(be, "getGridNode", (Object) null);
-        if (node == null) node = ReflectUtil.invoke(be, "getActionableNode");
+        Object node = extractGridNodeFromTarget(be);
         if (node == null) {
-            Class<?> dirCls = ReflectUtil.findClass("net.minecraft.core.Direction");
-            if (dirCls != null && dirCls.isEnum()) {
-                for (Object dir : dirCls.getEnumConstants()) {
-                    node = ReflectUtil.invoke(be, "getGridNode", dir);
-                    if (node != null) break;
-                }
+            Object metaMachine = ReflectUtil.invoke(be, "getMetaMachine");
+            if (metaMachine != null) {
+                node = extractGridNodeFromTarget(metaMachine);
             }
         }
         if (node == null) return null;
         Object grid = ReflectUtil.invoke(node, "getGrid");
         if (grid == null) return null;
         return new GridRef(grid, node, source, new int[]{x, y, z});
+    }
+
+    private Object extractGridNodeFromTarget(Object target) {
+        if (target == null) return null;
+        Class<?> inWorldHostCls = ReflectUtil.findClass(I_IN_WORLD_GRID_NODE_HOST);
+        Class<?> gridHostCls = ReflectUtil.findClass(I_GRID_HOST);
+        Class<?> actionHostCls = ReflectUtil.findClass(I_ACTION_HOST);
+        boolean isGridCapable = (inWorldHostCls != null && inWorldHostCls.isInstance(target))
+                || (gridHostCls != null && gridHostCls.isInstance(target))
+                || (actionHostCls != null && actionHostCls.isInstance(target))
+                || ReflectUtil.hasMethod(target, "getMainNode")
+                || ReflectUtil.hasMethod(target, "getGridNode");
+        if (!isGridCapable) return null;
+
+        Object node = ReflectUtil.invoke(target, "getActionableNode");
+        if (node == null) node = ReflectUtil.invoke(target, "getGridNode", (Object) null);
+        if (node == null) node = ReflectUtil.invoke(target, "getGridNode");
+        if (node == null) {
+            Class<?> dirCls = ReflectUtil.findClass("net.minecraft.core.Direction");
+            if (dirCls != null && dirCls.isEnum()) {
+                for (Object dir : dirCls.getEnumConstants()) {
+                    node = ReflectUtil.invoke(target, "getGridNode", dir);
+                    if (node != null) break;
+                }
+            }
+        }
+        if (node == null) {
+            Object mainNode = ReflectUtil.invoke(target, "getMainNode");
+            if (mainNode != null) {
+                node = ReflectUtil.invoke(mainNode, "getNode");
+            }
+        }
+        return node;
     }
 
     private GridRef extractGridFromMenu(Object menu, String source) {

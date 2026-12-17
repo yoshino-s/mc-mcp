@@ -150,16 +150,16 @@ jobs:
           PY
           python -m pip install build
           python -m build cli
-          mkdir -p skills-dist
-          tar -czf "skills-dist/mc-mcp-skills-${VERSION}.tar.gz" skills install-skills.sh
+          mkdir -p cli-skills-dist
+          cp cli/dist/* cli-skills-dist/
+          tar -czf "cli-skills-dist/mc-mcp-skills-${VERSION}.tar.gz" skills install-skills.sh
+          ls -lh cli-skills-dist/
 
       - name: Upload nightly CLI & Skills
         uses: actions/upload-artifact@v7
         with:
           name: nightly-cli-skills
-          path: |
-            cli/dist/*
-            skills-dist/*
+          path: cli-skills-dist/*
           if-no-files-found: error
 
   publish-nightly:
@@ -180,9 +180,7 @@ jobs:
       - name: Assemble nightly assets
         run: |
           mkdir -p release-files
-          cp nightly-artifacts/nightly-jars-mc121/*.jar release-files/
-          cp nightly-artifacts/nightly-jars-mc120/*.jar release-files/
-          cp nightly-artifacts/nightly-cli-skills/* release-files/
+          find nightly-artifacts -type f -exec cp -v {} release-files/ \;
           (cd release-files && sha256sum * > SHA256SUMS.txt)
           ls -lh release-files/
 

@@ -4,10 +4,12 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.mcmcp.mc.McVersionShim;
 import net.minecraft.SharedConstants;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.Slot;
@@ -92,5 +94,26 @@ public final class Mc120Shim implements McVersionShim {
     @Override
     public Slot getHoveredSlot(Object containerScreenObj) {
         return Mc120ClientShim.getHoveredSlot(containerScreenObj);
+    }
+
+    @Override
+    public CommandExecResult executeServerCommand(MinecraftServer server, CommandSourceStack source, String command) {
+        final boolean[] callbackFired = {false};
+        final boolean[] succeeded = {false};
+        final int[] resultVal = {0};
+        CommandSourceStack wrapped = source.withCallback((ctx, success, result) -> {
+            callbackFired[0] = true;
+            succeeded[0] = success;
+            resultVal[0] = result;
+        });
+        try {
+            int res = server.getCommands().performPrefixedCommand(wrapped, command);
+            if (!callbackFired[0]) {
+                return new CommandExecResult(res > 0, res, null);
+            }
+            return new CommandExecResult(succeeded[0], resultVal[0], null);
+        } catch (Throwable t) {
+            return new CommandExecResult(false, 0, t.getMessage());
+        }
     }
 }

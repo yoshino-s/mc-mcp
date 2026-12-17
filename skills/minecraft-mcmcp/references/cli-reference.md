@@ -26,12 +26,15 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp tools [--filter STR --names-only]` | `GET /tools` | List all live MCP tools (including enabled mod integrations) |
 | `mcmcp call <tool> [k=v ...] [--args JSON] [--save-image PATH]` | Any MCP tool | Direct dynamic invocation |
 
-## Core Tools (31 MCP Tools)
+## Core Tools (40 MCP Tools)
 
 | CLI Command | MCP Tool | Key Options |
 |---|---|---|
 | `mcmcp screenshot` | `mc_take_screenshot` | `-o PATH`, `--max-width`, `--max-height`, `--crop-to-gui` |
 | `mcmcp world info` | `mc_get_world_info` | — |
+| `mcmcp world dimensions` | `mc_list_dimensions` | `--filter` |
+| `mcmcp world locate-biome [BIOME]` | `mc_locate_biome` | `-d/--dimension`, `-x -y -z`, `--radius`, `--h-step`, `--v-step`, `--list` |
+| `mcmcp world locate-structure [STRUCTURE]` | `mc_locate_structure` | `-d/--dimension`, `-x -y -z`, `--radius-chunks`, `--skip-explored`, `--list` |
 | `mcmcp block info` | `mc_get_block_info` | `-x -y -z`, `--no-nbt` |
 | `mcmcp block scan` | `mc_scan_blocks` | `-x -y -z`, `-r/--radius`, `--filter`, `--limit` |
 | `mcmcp machine inspect` | `mc_inspect_machine` | `-x -y -z`, `--side`, `--no-open-ui` |
@@ -40,16 +43,18 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp item search [QUERY]` | `mc_search_items` | `--mod`, `--tag`, `--limit`, `--offset` |
 | `mcmcp player info` | `mc_get_player_info` | `--raycast` |
 | `mcmcp player entities` | `mc_get_nearby_entities` | `-r/--radius`, `--filter`, `--limit` |
-| `mcmcp player look` | `mc_player_look` | `--yaw`, `--pitch`, `-x/-y/-z` |
+| `mcmcp player look` | `mc_player_look` | `--yaw`, `--pitch`, `--delta-yaw`, `--delta-pitch`, `-x/-y/-z`, `--entity-id` |
 | `mcmcp player move` | `mc_player_move` | `-w/-s/-a/-d`, `--jump`, `--sneak`, `--sprint`, `--ticks` |
 | `mcmcp player hotbar <0..8>` | `mc_select_hotbar` | `slot` |
-| `mcmcp player interact-block X Y Z` | `mc_interact_block` | `--face`, `--hand`, `--no-look` |
-| `mcmcp player interact-entity ID` | `mc_interact_entity` | `--hand` |
-| `mcmcp player use` | `mc_use_item` | `--hand` |
-| `mcmcp player attack` | `mc_attack` | `--entity-id` |
+| `mcmcp player interact-block X Y Z` | `mc_interact_block` | `--button right\|left`, `--face`, `--hand`, `--sneak`, `--no-look`, `--hold-ticks` |
+| `mcmcp player click-block` | `mc_click_block` | `-x -y -z`, `--button right\|left`, `--face`, `--hand`, `--sneak`, `--no-look`, `--hold-ticks` |
+| `mcmcp player interact-entity ID` | `mc_interact_entity` | `--hand`, `--sneak`, `--no-look` |
+| `mcmcp player use` | `mc_use_item` | `--hand`, `--button right\|left`, `--sneak`, `--target air\|block\|entity`, `-x/-y/-z`, `--face`, `--entity-id`, `--no-look`, `--hold-ticks` |
+| `mcmcp player attack` | `mc_attack` | `--entity-id`, `-x/-y/-z`, `--face`, `--sneak`, `--no-look` |
 | `mcmcp player drop` | `mc_drop_item` | `--all` |
-| `mcmcp cmd run <COMMAND>` | `mc_execute_command` | `command` |
+| `mcmcp cmd run <COMMAND>` | `mc_execute_command` | `command`, `-d/--dimension`, `-x -y -z`, `--as-console`, `--as-client` |
 | `mcmcp cmd chat <MESSAGE>` | `mc_send_chat` | `message` |
+| `mcmcp ui open` | `mc_ui_open` | `--type inventory\|pause\|block\|entity\|item`, `-x/-y/-z`, `--entity-id`, `--face`, `--hand`, `--sneak` |
 | `mcmcp ui info` | `mc_get_ui_info` | `--include-empty`, `--screenshot PATH`, `--no-crop` |
 | `mcmcp ui click` | `mc_ui_click` | `-x -y`, `--slot`, `--widget`, `--text`, `--button`, `--double` |
 | `mcmcp ui hover` | `mc_ui_hover` | `-x -y`, `--slot`, `--widget`, `--text` |
@@ -59,8 +64,12 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp ui key [KEY]` | `mc_ui_key_press` | `--code`, `--shift`, `--ctrl`, `--alt` |
 | `mcmcp ui scroll` | `mc_ui_scroll` | `-x -y`, `--dx`, `--dy` |
 | `mcmcp ui close` | `mc_ui_close` | — |
+| `mcmcp config list` | `mc_config_list` | `--mod`, `--query`, `--scope`, `--format` |
+| `mcmcp config get [FILE]` | `mc_config_get` | `--mod`, `--type`, `--raw` |
+| `mcmcp config form [FILE]` | `mc_config_form` | `--mod`, `--type`, `--section`, `--query` |
+| `mcmcp config set [FILE]` | `mc_config_set` | `--mod`, `--type`, `--path`, `--value`, `--updates`, `--backup`, `--dry-run` |
 
-## Conditional Mod Integration Tools (49 MCP Tools across 29 Integrations)
+## Conditional Mod Integration Tools (72 MCP Tools across 38 Integrations)
 
 | Integration (`modid`) | CLI Command | MCP Tool |
 |---|---|---|
@@ -98,16 +107,39 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `powah` | `mcmcp machine powah` | `powah_get_block_info` |
 | `gtceu` | `mcmcp machine gtceu` | `gtceu_get_machine_info` |
 | `modern_industrialization` | `mcmcp machine mi` | `mi_get_machine_info` |
+| `modern_industrialization` | `mcmcp machine mi-scan` | `mi_scan_machines` |
+| `immersiveengineering` | `mcmcp machine ie` | `ie_get_block_info` |
+| `immersiveengineering` | `mcmcp machine ie-wires` | `ie_get_wire_network` |
+| `functionalstorage` | `mcmcp machine fs` | `fs_inspect_drawer` |
+| `functionalstorage` | `mcmcp machine fs-controller` | `fs_controller_inventory` |
+| `astralsorcery` | `mcmcp machine astral` | `astral_get_block_info` |
+| `astralsorcery` | `mcmcp machine astral-progress` | `astral_get_player_progress` |
 | `industrialforegoing` | `mcmcp machine if` | `if_get_machine_info` |
+| `industrialforegoing` | `mcmcp machine if-mycelial` | `if_get_mycelial_network` |
+| `useless_mod` | `mcmcp useless machine` / `mcmcp machine useless` | `useless_inspect_machine` |
+| `useless_mod` | `mcmcp useless wand-inspect` | `useless_wand_inspect` |
+| `useless_mod` | `mcmcp useless wand-config` | `useless_wand_configure` |
+| `useless_mod` | `mcmcp useless wand-action` | `useless_wand_action` |
+| `useless_stretcher` | `mcmcp stretcher machine` / `mcmcp machine stretcher` | `stretcher_inspect_machine` |
+| `useless_stretcher` | `mcmcp stretcher staff-inspect` | `stretcher_staff_inspect` |
+| `useless_stretcher` | `mcmcp stretcher staff-config` | `stretcher_staff_configure` |
+| `useless_stretcher` | `mcmcp stretcher staff-action` | `stretcher_staff_action` |
 | `enderio` | `mcmcp machine enderio` | `enderio_get_block_info` |
 | `pipez` | `mcmcp machine pipez` | `pipez_get_pipe_info` |
+| `pipez` | `mcmcp machine pipez-network` | `pipez_scan_network` |
+| `extendedcrafting` | `mcmcp machine extcraft` | `extcraft_get_block_info` |
 | `create` | `mcmcp machine create` | `create_get_block_info` |
 | `oritech` | `mcmcp machine oritech` | `oritech_get_machine_info` |
 | `pneumaticcraft` | `mcmcp machine pnc` | `pnc_get_block_info` |
 | `bigreactors` / `biggerreactors` | `mcmcp machine reactor` | `reactor_get_info` |
 | `fluxnetworks` | `mcmcp machine flux` | `flux_get_info` |
 | `ars_nouveau` | `mcmcp machine ars` | `ars_get_block_info` |
+| `ars_nouveau` | `mcmcp machine ars-magic` | `ars_get_player_magic` |
+| `irons_spellbooks` | `mcmcp machine irons` | `irons_get_block_info` |
+| `irons_spellbooks` | `mcmcp machine irons-magic` | `irons_get_player_magic` |
 | `botania` | `mcmcp machine botania` | `botania_get_block_info` |
+| `sophisticatedstorage` | `mcmcp machine sophstorage` | `sophstorage_inspect` |
+| `sophisticatedbackpacks` | `mcmcp machine sbp` | `sbp_inspect_backpacks` |
 | `productivebees` | `mcmcp machine bees` | `bees_get_hive_info` |
 | `modular_machinery_reborn` / `modularmachinery` / `custommachinery` | `mcmcp machine mm` | `mm_get_machine_info` |
 | `draconicevolution` | `mcmcp machine de` | `de_get_block_info` |

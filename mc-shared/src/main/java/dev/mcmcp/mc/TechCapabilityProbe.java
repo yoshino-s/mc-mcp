@@ -160,9 +160,12 @@ final class TechCapabilityProbe {
             }
         }
 
-        // 2. Inspect common Menu getters/fields (Mekanism, Thermal, Powah, AE2, Create, EnderIO, Vanilla)
+        // 2. Inspect common Menu getters/fields (Mekanism, Thermal, Powah, AE2, Create, EnderIO, Titanium, SophisticatedCore, MI, IE, Oritech)
         if (foundBe == null && foundPos == null && menu != null) {
-            for (String mName : new String[]{"getTileEntity", "getBlockEntity", "getTile", "getHost", "getTarget", "getMachine"}) {
+            for (String mName : new String[]{
+                    "getTileEntity", "getBlockEntity", "getTile", "getHost", "getTarget",
+                    "getMachine", "getProvider", "getBlockEntityTarget"
+            }) {
                 Object cand = ReflectUtil.invoke(menu, mName);
                 if (cand instanceof BlockEntity be) {
                     foundBe = be;
@@ -170,36 +173,80 @@ final class TechCapabilityProbe {
                 }
                 if (cand != null) {
                     Object beFromHost = ReflectUtil.invoke(cand, "getBlockEntity");
+                    if (beFromHost == null) beFromHost = ReflectUtil.invoke(cand, "getTileEntity");
                     if (beFromHost instanceof BlockEntity be) {
                         foundBe = be;
                         break;
                     }
+                    Object posFromHost = ReflectUtil.invoke(cand, "getBlockPos");
+                    if (posFromHost instanceof BlockPos bp) {
+                        foundPos = bp;
+                        break;
+                    }
                 }
             }
-            if (foundBe == null) {
-                for (String fName : new String[]{"blockEntity", "tile", "tileEntity", "te", "machine", "host", "be", "container"}) {
+            if (foundBe == null && foundPos == null) {
+                for (String posMethod : new String[]{"getStorageBlockPos", "getBlockPos", "getPos"}) {
+                    Object cand = ReflectUtil.invoke(menu, posMethod);
+                    if (cand instanceof BlockPos bp) {
+                        foundPos = bp;
+                        break;
+                    }
+                    if (cand instanceof java.util.Optional<?> opt && opt.isPresent() && opt.get() instanceof BlockPos bp) {
+                        foundPos = bp;
+                        break;
+                    }
+                }
+            }
+            if (foundBe == null && foundPos == null) {
+                // Modern Industrialization MachineMenuClient -> guiParams.blockPos
+                Object guiParams = ReflectUtil.invoke(menu, "getGuiParams");
+                if (guiParams == null) guiParams = ReflectUtil.getField(menu, "guiParams");
+                if (guiParams != null) {
+                    Object bp = ReflectUtil.getField(guiParams, "blockPos");
+                    if (bp instanceof BlockPos pos) foundPos = pos;
+                }
+            }
+            if (foundBe == null && foundPos == null) {
+                for (String fName : new String[]{
+                        "blockEntity", "tile", "tileEntity", "te", "machine", "host", "be",
+                        "container", "provider", "storageWrapper"
+                }) {
                     Object cand = ReflectUtil.getField(menu, fName);
                     if (cand instanceof BlockEntity be) {
                         foundBe = be;
                         break;
                     }
+                    if (cand != null) {
+                        Object be2 = ReflectUtil.invoke(cand, "getBlockEntity");
+                        if (be2 instanceof BlockEntity be) {
+                            foundBe = be;
+                            break;
+                        }
+                    }
                 }
             }
-            // Fallback: scan declared fields of menu hierarchy for any BlockEntity instance
-            if (foundBe == null) {
+            // Fallback: scan declared fields of menu hierarchy for any BlockEntity or BlockPos instance
+            if (foundBe == null && foundPos == null) {
                 Class<?> c = menu.getClass();
-                for (int depth = 0; c != null && c != Object.class && depth < 5 && foundBe == null; depth++, c = c.getSuperclass()) {
+                for (int depth = 0; c != null && c != Object.class && depth < 5 && foundBe == null && foundPos == null; depth++, c = c.getSuperclass()) {
                     for (Field f : c.getDeclaredFields()) {
-                        if (BlockEntity.class.isAssignableFrom(f.getType())) {
-                            try {
+                        try {
+                            if (BlockEntity.class.isAssignableFrom(f.getType())) {
                                 f.setAccessible(true);
                                 Object v = f.get(menu);
                                 if (v instanceof BlockEntity be) {
                                     foundBe = be;
                                     break;
                                 }
-                            } catch (Throwable ignored) {
+                            } else if (BlockPos.class.isAssignableFrom(f.getType())) {
+                                f.setAccessible(true);
+                                Object v = f.get(menu);
+                                if (v instanceof BlockPos bp && !bp.equals(BlockPos.ZERO)) {
+                                    foundPos = bp;
+                                }
                             }
+                        } catch (Throwable ignored) {
                         }
                     }
                 }
@@ -817,14 +864,23 @@ final class TechCapabilityProbe {
             case "refinedstorage" -> "rs_get_network_summary";
             case "enderio", "enderio_machines", "enderio_conduits" -> "enderio_get_block_info";
             case "pipez" -> "pipez_get_pipe_info";
+            case "extendedcrafting" -> "extcraft_get_block_info";
             case "create" -> "create_get_block_info";
             case "oritech" -> "oritech_get_machine_info";
             case "botania" -> "botania_get_block_info";
             case "modular_machinery_reborn", "modularmachinery", "custommachinery" -> "mm_get_machine_info";
             case "draconicevolution" -> "de_get_block_info";
             case "modern_industrialization" -> "mi_get_machine_info";
+            case "immersiveengineering" -> "ie_get_block_info";
+            case "functionalstorage" -> "fs_inspect_drawer";
+            case "astralsorcery" -> "astral_get_block_info";
             case "industrialforegoing" -> "if_get_machine_info";
+            case "useless_mod", "useless" -> "useless_inspect_machine";
+            case "useless_stretcher" -> "stretcher_inspect_machine";
             case "ars_nouveau" -> "ars_get_block_info";
+            case "irons_spellbooks" -> "irons_get_block_info";
+            case "sophisticatedstorage" -> "sophstorage_inspect";
+            case "sophisticatedbackpacks" -> "sbp_inspect_backpacks";
             case "pneumaticcraft" -> "pnc_get_block_info";
             case "bigreactors", "biggerreactors" -> "reactor_get_info";
             case "fluxnetworks" -> "flux_get_info";

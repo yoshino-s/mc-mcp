@@ -115,6 +115,17 @@ public final class JsonHelper {
             return addProp(name, "boolean", description, false, null);
         }
 
+        public SchemaBuilder objectProp(String name, String description) {
+            return addProp(name, "object", description, false, null);
+        }
+
+        public SchemaBuilder anyProp(String name, String description) {
+            JsonObject prop = new JsonObject();
+            if (description != null) prop.addProperty("description", description);
+            properties.add(name, prop);
+            return this;
+        }
+
         private SchemaBuilder addProp(String name, String type, String description, boolean req, List<String> enumVals) {
             JsonObject prop = new JsonObject();
             prop.addProperty("type", type);

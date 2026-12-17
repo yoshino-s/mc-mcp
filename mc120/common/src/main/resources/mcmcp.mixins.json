@@ -10,7 +10,8 @@
   "client": [
     "AbstractContainerScreenAccessor",
     "MinecraftClientTickMixin",
-    "MouseHandlerAccessor"
+    "MouseHandlerAccessor",
+    "ScreenModifierMixin"
   ],
   "injectors": {
     "defaultRequire": 1

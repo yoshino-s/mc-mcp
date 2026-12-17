@@ -13,8 +13,10 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -23,6 +25,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -257,9 +260,24 @@ final class McClientOps {
         LocalPlayer lp = requireClientPlayer();
         lp.connection.sendCommand(cmd);
         JsonObject o = new JsonObject();
+        o.addProperty("executed", true);
         o.addProperty("sent", true);
+        o.addProperty("mode", "client_packet");
         o.addProperty("command", cmd);
+        o.addProperty("note", "Sent via client command packet (remote server output is displayed in client chat).");
         return o;
+    }
+
+    List<String> getKnownClientDimensionIds() {
+        List<String> dims = new ArrayList<>();
+        LocalPlayer lp = Minecraft.getInstance().player;
+        if (lp != null && lp.connection != null && lp.connection.levels() != null) {
+            for (var key : lp.connection.levels()) {
+                dims.add(key.location().toString());
+            }
+        }
+        dims.sort(String::compareTo);
+        return dims;
     }
 
     JsonObject sendChat(String message) {
@@ -271,22 +289,30 @@ final class McClientOps {
         return o;
     }
 
-    JsonObject playerLook(Double yaw, Double pitch, Double targetX, Double targetY, Double targetZ) {
+    JsonObject playerLook(Double yaw, Double pitch, Double deltaYaw, Double deltaPitch,
+                          Double targetX, Double targetY, Double targetZ, Integer entityId) {
+        Minecraft mc = Minecraft.getInstance();
         LocalPlayer lp = requireClientPlayer();
         float finalYaw = lp.getYRot();
         float finalPitch = lp.getXRot();
 
-        if (targetX != null && targetY != null && targetZ != null) {
-            Vec3 eye = lp.getEyePosition();
-            double dx = targetX - eye.x;
-            double dy = targetY - eye.y;
-            double dz = targetZ - eye.z;
-            double horiz = Math.sqrt(dx * dx + dz * dz);
-            finalYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            finalPitch = (float) Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(dy, horiz))));
+        if (entityId != null && mc.level != null) {
+            Entity target = mc.level.getEntity(entityId);
+            if (target == null) throw new IllegalArgumentException("Entity not found: " + entityId);
+            Vec3 aim = target.getBoundingBox().getCenter();
+            float[] yp = computeLookAngles(lp, aim.x, aim.y, aim.z);
+            finalYaw = yp[0];
+            finalPitch = yp[1];
+        } else if (targetX != null && targetY != null && targetZ != null) {
+            float[] yp = computeLookAngles(lp, targetX, targetY, targetZ);
+            finalYaw = yp[0];
+            finalPitch = yp[1];
         } else {
             if (yaw != null) finalYaw = yaw.floatValue();
-            if (pitch != null) finalPitch = (float) Math.max(-90.0, Math.min(90.0, pitch));
+            if (pitch != null) finalPitch = pitch.floatValue();
+            if (deltaYaw != null) finalYaw += deltaYaw.floatValue();
+            if (deltaPitch != null) finalPitch += deltaPitch.floatValue();
+            finalPitch = (float) Math.max(-90.0, Math.min(90.0, finalPitch));
         }
 
         lp.setYRot(finalYaw);
@@ -296,7 +322,75 @@ final class McClientOps {
         JsonObject o = new JsonObject();
         o.addProperty("yaw", McCommonGameBridge.round2(finalYaw));
         o.addProperty("pitch", McCommonGameBridge.round2(finalPitch));
+        o.addProperty("facing", lp.getDirection().getName());
         return o;
+    }
+
+    private static float[] computeLookAngles(LocalPlayer lp, double tx, double ty, double tz) {
+        Vec3 eye = lp.getEyePosition();
+        double dx = tx - eye.x;
+        double dy = ty - eye.y;
+        double dz = tz - eye.z;
+        double horiz = Math.sqrt(dx * dx + dz * dz);
+        float yRot = (float) Math.toDegrees(Math.atan2(-dx, dz));
+        float xRot = (float) Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(dy, horiz))));
+        return new float[]{yRot, xRot};
+    }
+
+    private static void aimAt(LocalPlayer lp, double tx, double ty, double tz) {
+        float[] yp = computeLookAngles(lp, tx, ty, tz);
+        lp.setYRot(yp[0]);
+        lp.setXRot(yp[1]);
+        lp.setYHeadRot(yp[0]);
+    }
+
+    private <T> T withSneakState(LocalPlayer lp, boolean sneak, java.util.function.Supplier<T> action) {
+        Minecraft mc = Minecraft.getInstance();
+        boolean prevShift = lp.isShiftKeyDown();
+        boolean prevKey = mc.options != null && mc.options.keyShift.isDown();
+        boolean changed = sneak != prevShift;
+        if (changed) {
+            lp.setShiftKeyDown(sneak);
+            if (mc.options != null) mc.options.keyShift.setDown(sneak);
+            sendSneakPacket(lp, sneak);
+        }
+        try {
+            return action.get();
+        } finally {
+            if (changed) {
+                lp.setShiftKeyDown(prevShift);
+                if (mc.options != null) mc.options.keyShift.setDown(prevKey);
+                sendSneakPacket(lp, prevShift);
+            }
+        }
+    }
+
+    private static void sendSneakPacket(LocalPlayer lp, boolean sneaking) {
+        try {
+            if (lp.connection != null) {
+                lp.connection.send(new ServerboundPlayerCommandPacket(
+                        lp,
+                        sneaking ? ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY
+                                : ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private BlockHitResult resolveBlockTarget(Integer x, Integer y, Integer z, Direction dir) {
+        Minecraft mc = Minecraft.getInstance();
+        if (x != null && y != null && z != null) {
+            BlockPos pos = new BlockPos(x, y, z);
+            Vec3 hitVec = new Vec3(
+                    x + 0.5 + dir.getStepX() * 0.5,
+                    y + 0.5 + dir.getStepY() * 0.5,
+                    z + 0.5 + dir.getStepZ() * 0.5);
+            return new BlockHitResult(hitVec, dir, pos, false);
+        }
+        if (mc.hitResult instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
+            return bhr;
+        }
+        throw new IllegalArgumentException("No block coordinates provided and player is not looking at a block.");
     }
 
     JsonObject playerMove(boolean forward, boolean backward, boolean left, boolean right,
@@ -318,101 +412,297 @@ final class McClientOps {
         return o;
     }
 
-    JsonObject interactBlock(int x, int y, int z, Direction dir, boolean offHand, boolean lookAt) {
+    JsonObject interactBlock(Integer x, Integer y, Integer z, Direction dir, boolean offHand, boolean lookAt, boolean sneak) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer lp = requireClientPlayer();
         MultiPlayerGameMode gm = mc.gameMode;
         if (gm == null) throw new IllegalStateException("GameMode unavailable.");
 
-        BlockPos pos = new BlockPos(x, y, z);
+        BlockHitResult bhr = resolveBlockTarget(x, y, z, dir);
+        BlockPos pos = bhr.getBlockPos();
         InteractionHand iHand = offHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
 
         if (lookAt) {
-            Vec3 eye = lp.getEyePosition();
-            double dx = (x + 0.5) - eye.x;
-            double dy = (y + 0.5) - eye.y;
-            double dz = (z + 0.5) - eye.z;
-            double horiz = Math.sqrt(dx * dx + dz * dz);
-            lp.setYRot((float) Math.toDegrees(Math.atan2(-dx, dz)));
-            lp.setXRot((float) Math.max(-90.0, Math.min(90.0, -Math.toDegrees(Math.atan2(dy, horiz)))));
+            aimAt(lp, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         }
 
-        Vec3 hitVec = new Vec3(
-                x + 0.5 + dir.getStepX() * 0.5,
-                y + 0.5 + dir.getStepY() * 0.5,
-                z + 0.5 + dir.getStepZ() * 0.5);
-        BlockHitResult bhr = new BlockHitResult(hitVec, dir, pos, false);
-        InteractionResult res = gm.useItemOn(lp, iHand, bhr);
-        if (res.shouldSwing()) lp.swing(iHand);
+        InteractionResult res = withSneakState(lp, sneak, () -> {
+            InteractionResult r = gm.useItemOn(lp, iHand, bhr);
+            if (r.shouldSwing()) lp.swing(iHand);
+            return r;
+        });
 
         JsonObject o = new JsonObject();
+        o.addProperty("button", "right");
+        o.addProperty("hand", iHand.name());
+        o.addProperty("sneak", sneak);
+        o.addProperty("x", pos.getX());
+        o.addProperty("y", pos.getY());
+        o.addProperty("z", pos.getZ());
+        o.addProperty("face", bhr.getDirection().getName());
         o.addProperty("result", res.name());
         o.addProperty("consumes_action", res.consumesAction());
         if (mc.screen != null) {
             o.addProperty("opened_screen", mc.screen.getClass().getSimpleName());
+            o.addProperty("opened_title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
         }
         return o;
     }
 
-    JsonObject interactEntity(int entityId, boolean offHand) {
+    JsonObject clickBlock(Integer x, Integer y, Integer z, String button, Direction dir, boolean offHand,
+                          boolean sneak, boolean lookAt, int holdTicks) {
+        boolean leftClick = "left".equalsIgnoreCase(button);
+        if (!leftClick) {
+            JsonObject res = interactBlock(x, y, z, dir, offHand, lookAt, sneak);
+            if (holdTicks > 1) {
+                inputHold.setInputs(false, false, false, false, false, sneak, false, false, true, Math.min(holdTicks, 200));
+                res.addProperty("hold_ticks", Math.min(holdTicks, 200));
+            }
+            return res;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer lp = requireClientPlayer();
+        MultiPlayerGameMode gm = mc.gameMode;
+        if (gm == null) throw new IllegalStateException("GameMode unavailable.");
+
+        BlockHitResult bhr = resolveBlockTarget(x, y, z, dir);
+        BlockPos pos = bhr.getBlockPos();
+        if (lookAt) {
+            aimAt(lp, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        }
+
+        boolean started = withSneakState(lp, sneak, () -> {
+            boolean ok = gm.startDestroyBlock(pos, bhr.getDirection());
+            lp.swing(InteractionHand.MAIN_HAND);
+            return ok;
+        });
+
+        if (holdTicks > 1) {
+            inputHold.setInputs(false, false, false, false, false, sneak, false, true, false, Math.min(holdTicks, 200));
+        }
+
+        JsonObject o = new JsonObject();
+        o.addProperty("button", "left");
+        o.addProperty("sneak", sneak);
+        o.addProperty("x", pos.getX());
+        o.addProperty("y", pos.getY());
+        o.addProperty("z", pos.getZ());
+        o.addProperty("face", bhr.getDirection().getName());
+        o.addProperty("started_destroy", started);
+        if (holdTicks > 1) o.addProperty("hold_ticks", Math.min(holdTicks, 200));
+        return o;
+    }
+
+    JsonObject interactEntity(int entityId, boolean offHand, boolean sneak, boolean lookAt) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer lp = requireClientPlayer();
         if (mc.level == null || mc.gameMode == null) throw new IllegalStateException("Client world unavailable.");
         Entity entity = mc.level.getEntity(entityId);
         if (entity == null) throw new IllegalArgumentException("Entity not found: " + entityId);
 
+        if (lookAt) {
+            Vec3 c = entity.getBoundingBox().getCenter();
+            aimAt(lp, c.x, c.y, c.z);
+        }
+
         InteractionHand iHand = offHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        InteractionResult res = mc.gameMode.interact(lp, entity, iHand);
-        if (res.shouldSwing()) lp.swing(iHand);
+        InteractionResult res = withSneakState(lp, sneak, () -> {
+            EntityHitResult ehr = new EntityHitResult(entity, entity.getBoundingBox().getCenter());
+            InteractionResult r = mc.gameMode.interactAt(lp, entity, ehr, iHand);
+            if (!r.consumesAction()) {
+                r = mc.gameMode.interact(lp, entity, iHand);
+            }
+            if (r.shouldSwing()) lp.swing(iHand);
+            return r;
+        });
 
         JsonObject o = new JsonObject();
+        o.addProperty("button", "right");
+        o.addProperty("hand", iHand.name());
+        o.addProperty("sneak", sneak);
         o.addProperty("entity_id", entityId);
+        o.addProperty("entity_type", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
         o.addProperty("result", res.name());
+        o.addProperty("consumes_action", res.consumesAction());
+        if (mc.screen != null) {
+            o.addProperty("opened_screen", mc.screen.getClass().getSimpleName());
+            o.addProperty("opened_title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
+        }
         return o;
     }
 
-    JsonObject useItem(boolean offHand) {
+    JsonObject useItem(boolean offHand, String button, boolean sneak, String targetType,
+                       Integer x, Integer y, Integer z, Direction dir, Integer entityId,
+                       boolean lookAt, int holdTicks) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer lp = requireClientPlayer();
         if (mc.gameMode == null) throw new IllegalStateException("GameMode unavailable.");
-        InteractionHand iHand = offHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-        InteractionResult res = mc.gameMode.useItem(lp, iHand);
-        if (res.shouldSwing()) lp.swing(iHand);
 
+        String effectiveTarget = targetType;
+        if (effectiveTarget == null || effectiveTarget.isBlank()) {
+            if (entityId != null) effectiveTarget = "entity";
+            else if (x != null && y != null && z != null) effectiveTarget = "block";
+            else effectiveTarget = "air";
+        }
+        boolean leftClick = "left".equalsIgnoreCase(button);
+
+        if ("block".equalsIgnoreCase(effectiveTarget)) {
+            return clickBlock(x, y, z, leftClick ? "left" : "right", dir, offHand, sneak, lookAt, holdTicks);
+        }
+
+        if ("entity".equalsIgnoreCase(effectiveTarget)) {
+            Integer resolvedEntityId = entityId;
+            if (resolvedEntityId == null && mc.hitResult instanceof EntityHitResult ehr) {
+                resolvedEntityId = ehr.getEntity().getId();
+            }
+            if (resolvedEntityId == null) {
+                throw new IllegalArgumentException("target_type='entity' requires entity_id or looking at an entity.");
+            }
+            if (leftClick) {
+                return attack(resolvedEntityId, null, null, null, dir, sneak, lookAt);
+            }
+            return interactEntity(resolvedEntityId, offHand, sneak, lookAt);
+        }
+
+        // Air use / left-click swing
+        InteractionHand iHand = offHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
         JsonObject o = new JsonObject();
+        o.addProperty("target_type", "air");
+        o.addProperty("button", leftClick ? "left" : "right");
         o.addProperty("hand", iHand.name());
+        o.addProperty("sneak", sneak);
+
+        if (leftClick) {
+            withSneakState(lp, sneak, () -> {
+                lp.swing(iHand);
+                return null;
+            });
+            o.addProperty("swung_air", true);
+            if (holdTicks > 1) {
+                inputHold.setInputs(false, false, false, false, false, sneak, false, true, false, Math.min(holdTicks, 200));
+                o.addProperty("hold_ticks", Math.min(holdTicks, 200));
+            }
+            return o;
+        }
+
+        InteractionResult res = withSneakState(lp, sneak, () -> {
+            InteractionResult r = mc.gameMode.useItem(lp, iHand);
+            if (r.shouldSwing()) lp.swing(iHand);
+            return r;
+        });
         o.addProperty("result", res.name());
+        o.addProperty("consumes_action", res.consumesAction());
+        if (holdTicks > 1) {
+            inputHold.setInputs(false, false, false, false, false, sneak, false, false, true, Math.min(holdTicks, 200));
+            o.addProperty("hold_ticks", Math.min(holdTicks, 200));
+        }
+        if (mc.screen != null) {
+            o.addProperty("opened_screen", mc.screen.getClass().getSimpleName());
+            o.addProperty("opened_title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
+        }
         return o;
     }
 
-    JsonObject attack(Integer entityId) {
+    JsonObject attack(Integer entityId, Integer x, Integer y, Integer z, Direction dir, boolean sneak, boolean lookAt) {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer lp = requireClientPlayer();
         if (mc.level == null || mc.gameMode == null) throw new IllegalStateException("Client world unavailable.");
 
         JsonObject o = new JsonObject();
+        o.addProperty("button", "left");
+        o.addProperty("sneak", sneak);
+
         if (entityId != null) {
             Entity e = mc.level.getEntity(entityId);
             if (e == null) throw new IllegalArgumentException("Entity not found: " + entityId);
-            mc.gameMode.attack(lp, e);
-            lp.swing(InteractionHand.MAIN_HAND);
+            if (lookAt) {
+                Vec3 c = e.getBoundingBox().getCenter();
+                aimAt(lp, c.x, c.y, c.z);
+            }
+            withSneakState(lp, sneak, () -> {
+                mc.gameMode.attack(lp, e);
+                lp.swing(InteractionHand.MAIN_HAND);
+                return null;
+            });
             o.addProperty("attacked_entity_id", entityId);
+            o.addProperty("entity_type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
             return o;
         }
 
+        if (x != null && y != null && z != null) {
+            return clickBlock(x, y, z, "left", dir, false, sneak, lookAt, 1);
+        }
+
         if (mc.hitResult instanceof EntityHitResult ehr) {
-            mc.gameMode.attack(lp, ehr.getEntity());
-            lp.swing(InteractionHand.MAIN_HAND);
+            withSneakState(lp, sneak, () -> {
+                mc.gameMode.attack(lp, ehr.getEntity());
+                lp.swing(InteractionHand.MAIN_HAND);
+                return null;
+            });
             o.addProperty("attacked_entity_id", ehr.getEntity().getId());
         } else if (mc.hitResult instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
-            mc.gameMode.startDestroyBlock(bhr.getBlockPos(), bhr.getDirection());
-            lp.swing(InteractionHand.MAIN_HAND);
+            withSneakState(lp, sneak, () -> {
+                mc.gameMode.startDestroyBlock(bhr.getBlockPos(), bhr.getDirection());
+                lp.swing(InteractionHand.MAIN_HAND);
+                return null;
+            });
             o.addProperty("hit_block", bhr.getBlockPos().toShortString());
         } else {
-            lp.swing(InteractionHand.MAIN_HAND);
+            withSneakState(lp, sneak, () -> {
+                lp.swing(InteractionHand.MAIN_HAND);
+                return null;
+            });
             o.addProperty("swung_air", true);
         }
         return o;
+    }
+
+    JsonObject openUi(String type, Integer x, Integer y, Integer z, Integer entityId, Direction dir, boolean offHand, boolean sneak) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer lp = requireClientPlayer();
+        String mode = type != null ? type.toLowerCase(Locale.ROOT) : "";
+        if (mode.isEmpty()) {
+            if (x != null && y != null && z != null) mode = "block";
+            else if (entityId != null) mode = "entity";
+            else mode = "inventory";
+        }
+
+        JsonObject o = new JsonObject();
+        o.addProperty("requested_type", mode);
+        switch (mode) {
+            case "inventory" -> {
+                mc.setScreen(new InventoryScreen(lp));
+                o.addProperty("opened", mc.screen != null);
+                if (mc.screen != null) {
+                    o.addProperty("screen_class", mc.screen.getClass().getSimpleName());
+                    o.addProperty("title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
+                }
+                return o;
+            }
+            case "pause" -> {
+                mc.setScreen(new PauseScreen(true));
+                o.addProperty("opened", mc.screen != null);
+                if (mc.screen != null) {
+                    o.addProperty("screen_class", mc.screen.getClass().getSimpleName());
+                }
+                return o;
+            }
+            case "block" -> {
+                return interactBlock(x, y, z, dir, offHand, true, sneak);
+            }
+            case "entity" -> {
+                Integer eid = entityId;
+                if (eid == null && mc.hitResult instanceof EntityHitResult ehr) {
+                    eid = ehr.getEntity().getId();
+                }
+                if (eid == null) throw new IllegalArgumentException("entity_id required to open entity UI.");
+                return interactEntity(eid, offHand, sneak, true);
+            }
+            case "item" -> {
+                return useItem(offHand, "right", sneak, "air", null, null, null, dir, null, false, 0);
+            }
+            default -> throw new IllegalArgumentException("Unsupported UI type: " + mode + " (use inventory, pause, block, entity, or item)");
+        }
     }
 
     JsonObject dropItem(boolean all) {
@@ -425,12 +715,6 @@ final class McClientOps {
     }
 
     // --- UI Inspection & Control ---
-
-    private record IndexedWidget(int index, GuiEventListener listener, Object customWidget, String framework,
-                                 String type, String id, String text,
-                                 int x, int y, int width, int height,
-                                 boolean active, boolean visible, boolean focused,
-                                 List<String> tooltips) {}
 
     JsonObject getUiInfo(boolean includeEmptySlots) {
         Minecraft mc = Minecraft.getInstance();
@@ -458,9 +742,9 @@ final class McClientOps {
         JsonArray uiFluidTanks = new JsonArray();
         JsonArray uiProgressBars = new JsonArray();
 
-        List<IndexedWidget> widgets = collectScreenWidgets(screen, uiFluidTanks, uiProgressBars);
+        List<UiFrameworkScanner.IndexedWidget> widgets = UiFrameworkScanner.collectAll(screen, bridge, shim, uiFluidTanks, uiProgressBars);
         JsonArray wArr = new JsonArray();
-        for (IndexedWidget w : widgets) {
+        for (UiFrameworkScanner.IndexedWidget w : widgets) {
             JsonObject wo = new JsonObject();
             wo.addProperty("index", w.index());
             wo.addProperty("framework", w.framework());
@@ -491,8 +775,8 @@ final class McClientOps {
         out.addProperty("widget_count", wArr.size());
         out.add("widgets", wArr);
 
-        if (!uiFluidTanks.isEmpty()) out.add("ui_fluid_tanks", uiFluidTanks);
-        if (!uiProgressBars.isEmpty()) out.add("ui_progress_bars", uiProgressBars);
+        if (uiFluidTanks.size() > 0) out.add("ui_fluid_tanks", uiFluidTanks);
+        if (uiProgressBars.size() > 0) out.add("ui_progress_bars", uiProgressBars);
 
         if (screen instanceof AbstractContainerScreen<?> cs) {
             AbstractContainerMenu menu = cs.getMenu();
@@ -528,12 +812,14 @@ final class McClientOps {
             JsonArray slotsArr = new JsonArray();
             for (int i = 0; i < menu.slots.size(); i++) {
                 Slot s = menu.slots.get(i);
-                String group = classifySlot(s);
+                JsonObject customFluid = UiFrameworkScanner.extractCustomFluidSlot(s);
+                boolean hasFluid = customFluid != null && customFluid.has("amount_mb") && customFluid.get("amount_mb").getAsLong() > 0;
+                String group = customFluid != null ? "fluid_slot" : classifySlot(s);
                 int[] counts = groupStats.computeIfAbsent(group, k -> new int[2]);
                 counts[0]++;
-                if (s.hasItem()) counts[1]++;
+                if (s.hasItem() || hasFluid) counts[1]++;
 
-                if (!includeEmptySlots && !s.hasItem()) continue;
+                if (!includeEmptySlots && !s.hasItem() && customFluid == null) continue;
                 JsonObject so = new JsonObject();
                 so.addProperty("slot_index", i);
                 so.addProperty("group", group);
@@ -547,6 +833,9 @@ final class McClientOps {
                 so.addProperty("has_item", s.hasItem());
                 if (s.hasItem()) {
                     so.add("item", bridge.serializeItemStack(s.getItem(), mc.player, mc.level, false, false));
+                }
+                if (customFluid != null) {
+                    so.add("fluid", customFluid);
                 }
                 slotsArr.add(so);
             }
@@ -600,216 +889,8 @@ final class McClientOps {
         return "container";
     }
 
-    private List<IndexedWidget> collectScreenWidgets(Screen screen, JsonArray uiFluidTanks, JsonArray uiProgressBars) {
-        List<IndexedWidget> list = new ArrayList<>();
-        collectWidgetsRecursive(screen, screen.getFocused(), list, 0);
-        collectLdLibWidgets(screen, list, uiFluidTanks, uiProgressBars);
-        collectFtbLibraryWidgets(screen, list);
-        collectThermalElements(screen, list);
-        return list;
-    }
-
-    private void collectWidgetsRecursive(ContainerEventHandler container, GuiEventListener focused, List<IndexedWidget> out, int depth) {
-        if (depth > 6) return;
-        for (GuiEventListener child : container.children()) {
-            if (child instanceof AbstractWidget aw) {
-                String clsName = aw.getClass().getName();
-                String cls = aw.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-                String framework = clsName.contains("mekanism") ? "mekanism"
-                        : clsName.contains("appeng") ? "ae2"
-                        : "vanilla";
-                String type = (aw instanceof EditBox) ? "edit_box"
-                        : cls.contains("gauge") || cls.contains("fluid") || cls.contains("chemical") || cls.contains("gas") ? "gauge"
-                        : cls.contains("energy") || cls.contains("power") ? "energy_bar"
-                        : cls.contains("progress") ? "progress"
-                        : cls.contains("tab") ? "tab"
-                        : cls.contains("button") ? "button"
-                        : cls.contains("checkbox") ? "checkbox"
-                        : cls.contains("slider") ? "slider"
-                        : "widget";
-                String text = aw.getMessage() != null ? aw.getMessage().getString() : "";
-                if (aw instanceof EditBox eb && text.isEmpty()) text = eb.getValue();
-                out.add(new IndexedWidget(
-                        out.size(), aw, null, framework, type, "", text,
-                        aw.getX(), aw.getY(), aw.getWidth(), aw.getHeight(),
-                        aw.active, aw.visible, aw == focused || aw.isFocused(),
-                        List.of()));
-            }
-            if (child instanceof ContainerEventHandler sub && !(child instanceof AbstractWidget)) {
-                collectWidgetsRecursive(sub, focused, out, depth + 1);
-            }
-        }
-    }
-
-    /**
-     * Collects LDLib / ModularUI widgets (used by GTCEu Modern and many modern tech mods),
-     * including TankWidget fluid bars (with screen coordinates!) and ProgressWidget bars.
-     */
-    private void collectLdLibWidgets(Screen screen, List<IndexedWidget> out, JsonArray uiFluidTanks, JsonArray uiProgressBars) {
-        if (!screen.getClass().getName().contains("lowdraglib")) return;
-        Object mui = ReflectUtil.getField(screen, "modularUI");
-        if (mui == null) return;
-        Object flat = ReflectUtil.invoke(mui, "getFlatVisibleWidgetCollection");
-        if (!(flat instanceof Iterable<?> widgets)) return;
-
-        for (Object w : widgets) {
-            if (w == null || out.size() > 300) break;
-            int x = ReflectUtil.asInt(ReflectUtil.invoke(w, "getPositionX"), 0);
-            int y = ReflectUtil.asInt(ReflectUtil.invoke(w, "getPositionY"), 0);
-            int width = ReflectUtil.asInt(ReflectUtil.invoke(w, "getSizeWidth"), 0);
-            int height = ReflectUtil.asInt(ReflectUtil.invoke(w, "getSizeHeight"), 0);
-            if (width <= 0 || height <= 0) continue;
-
-            boolean visible = ReflectUtil.asBoolean(ReflectUtil.invoke(w, "isVisible"), true);
-            boolean active = ReflectUtil.asBoolean(ReflectUtil.invoke(w, "isActive"), true);
-            String id = ReflectUtil.asString(ReflectUtil.invoke(w, "getId"));
-            String simple = w.getClass().getSimpleName();
-            String simpleLc = simple.toLowerCase(Locale.ROOT);
-
-            List<String> tips = extractComponentList(ReflectUtil.invoke(w, "getFullTooltipTexts"));
-            if (tips.isEmpty()) tips = extractComponentList(ReflectUtil.invoke(w, "getTooltipTexts"));
-
-            String text = "";
-            if (simpleLc.contains("textfield")) {
-                Object cur = ReflectUtil.invoke(w, "getCurrentString");
-                if (cur != null) text = cur.toString();
-            } else if (simpleLc.contains("label")) {
-                Object val = ReflectUtil.getField(w, "lastTextValue");
-                if (val != null) text = val.toString();
-            } else if (!tips.isEmpty()) {
-                text = tips.get(0);
-            }
-
-            // TankWidget -> extract into ui_fluid_tanks WITH screen coordinates
-            if (simpleLc.contains("tank") && uiFluidTanks != null) {
-                Object fs = ReflectUtil.invoke(w, "getLastFluidInTank");
-                if (fs == null) fs = ReflectUtil.invoke(w, "getFluid");
-                int cap = ReflectUtil.asInt(ReflectUtil.invoke(w, "getLastTankCapacity"), 0);
-                JsonObject to = TechCapabilityProbe.serializeFluidStack(uiFluidTanks.size(), fs, cap);
-                to.addProperty("framework", "ldlib");
-                if (id != null && !id.isEmpty()) to.addProperty("widget_id", id);
-                to.addProperty("x", x);
-                to.addProperty("y", y);
-                to.addProperty("width", width);
-                to.addProperty("height", height);
-                to.addProperty("center_x", x + width / 2.0);
-                to.addProperty("center_y", y + height / 2.0);
-                if (!tips.isEmpty()) {
-                    JsonArray tt = new JsonArray();
-                    tips.forEach(tt::add);
-                    to.add("tooltips", tt);
-                }
-                uiFluidTanks.add(to);
-            }
-
-            // ProgressWidget -> extract live progress value
-            if (simpleLc.contains("progress") && uiProgressBars != null) {
-                double prog = -1.0;
-                Object supplier = ReflectUtil.getField(w, "progressSupplier");
-                if (supplier instanceof java.util.function.DoubleSupplier ds) {
-                    try {
-                        prog = ds.getAsDouble();
-                    } catch (Throwable ignored) {
-                    }
-                }
-                if (prog < 0) {
-                    Object last = ReflectUtil.getField(w, "lastProgressValue");
-                    if (last instanceof Number n) prog = n.doubleValue();
-                }
-                JsonObject po = new JsonObject();
-                if (id != null && !id.isEmpty()) po.addProperty("widget_id", id);
-                po.addProperty("progress", McCommonGameBridge.round3(Math.max(0.0, prog)));
-                po.addProperty("x", x);
-                po.addProperty("y", y);
-                po.addProperty("width", width);
-                po.addProperty("height", height);
-                uiProgressBars.add(po);
-            }
-
-            // Skip plain SlotWidget duplicates unless interactive/named, keep buttons/tanks/textfields/tabs/switches
-            if (!simpleLc.equals("widgetgroup") && !simpleLc.equals("imagewidget")) {
-                String type = simpleLc.contains("tank") ? "fluid_tank"
-                        : simpleLc.contains("button") || simpleLc.contains("switch") ? "button"
-                        : simpleLc.contains("textfield") ? "edit_box"
-                        : simpleLc.contains("progress") ? "progress"
-                        : simpleLc.contains("label") ? "label"
-                        : simpleLc.contains("slot") ? "slot_widget"
-                        : simple;
-                out.add(new IndexedWidget(
-                        out.size(), null, w, "ldlib", type, id != null ? id : "", text,
-                        x, y, width, height, active, visible, false, tips));
-            }
-        }
-    }
-
-    /**
-     * Collects CoFH / Thermal Series ElementBase widgets on ContainerScreenCoFH.
-     */
-    private void collectThermalElements(Screen screen, List<IndexedWidget> out) {
-        if (!screen.getClass().getName().contains("cofh")) return;
-        int leftPos = 0, topPos = 0;
-        if (screen instanceof AbstractContainerScreen<?>) {
-            int[] bounds = shim.getContainerScreenBounds(screen);
-            leftPos = bounds[0];
-            topPos = bounds[1];
-        }
-        Object elements = ReflectUtil.getField(screen, "elements");
-        if (!(elements instanceof Iterable<?> iter)) return;
-        for (Object el : iter) {
-            if (el == null || out.size() > 300) break;
-            int ex = leftPos + ReflectUtil.asInt(ReflectUtil.invoke(el, "posX"), 0);
-            int ey = topPos + ReflectUtil.asInt(ReflectUtil.invoke(el, "posY"), 0);
-            int ew = ReflectUtil.asInt(ReflectUtil.invoke(el, "width"), 0);
-            int eh = ReflectUtil.asInt(ReflectUtil.invoke(el, "height"), 0);
-            boolean vis = ReflectUtil.asBoolean(ReflectUtil.invoke(el, "visible"), true);
-            boolean en = ReflectUtil.asBoolean(ReflectUtil.invoke(el, "enabled"), true);
-            String name = ReflectUtil.asString(ReflectUtil.invoke(el, "name"));
-            if (ew > 0 && eh > 0) {
-                out.add(new IndexedWidget(
-                        out.size(), null, el, "thermal", el.getClass().getSimpleName(),
-                        name != null ? name : "", name != null ? name : "",
-                        ex, ey, ew, eh, en, vis, false, List.of()));
-            }
-        }
-    }
-
-    private void collectFtbLibraryWidgets(Screen screen, List<IndexedWidget> out) {
-        if (!screen.getClass().getName().startsWith("dev.ftb.mods.ftblibrary")) return;
-        Object baseScreen = ReflectUtil.invoke(screen, "getGui");
-        if (baseScreen != null) collectFtbPanelRecursive(baseScreen, out, 0);
-    }
-
-    private void collectFtbPanelRecursive(Object panel, List<IndexedWidget> out, int depth) {
-        if (panel == null || depth > 5 || out.size() > 250) return;
-        Object widgetsObj = ReflectUtil.invoke(panel, "getWidgets");
-        if (!(widgetsObj instanceof Iterable<?> widgets)) return;
-        for (Object w : widgets) {
-            if (w == null) continue;
-            int x = ReflectUtil.asInt(ReflectUtil.invoke(w, "getX"), 0);
-            int y = ReflectUtil.asInt(ReflectUtil.invoke(w, "getY"), 0);
-            int width = ReflectUtil.asInt(ReflectUtil.invoke(w, "getWidth"), 0);
-            int height = ReflectUtil.asInt(ReflectUtil.invoke(w, "getHeight"), 0);
-            boolean enabled = ReflectUtil.asBoolean(ReflectUtil.invoke(w, "isEnabled"), true);
-            Object titleComp = ReflectUtil.invoke(w, "getTitle");
-            String text = titleComp != null ? bridge.extractTextFromComponent(titleComp) : "";
-            if (width > 0 && height > 0) {
-                out.add(new IndexedWidget(
-                        out.size(), null, w, "ftblibrary", "ftb_" + w.getClass().getSimpleName(),
-                        "", text != null ? text : "", x, y, width, height, enabled, enabled, false, List.of()));
-            }
-            collectFtbPanelRecursive(w, out, depth + 1);
-        }
-    }
-
-    private List<String> extractComponentList(Object listObj) {
-        List<String> lines = new ArrayList<>();
-        if (listObj instanceof Iterable<?> iter) {
-            for (Object item : iter) {
-                if (item instanceof Component c) lines.add(c.getString());
-                else if (item != null) lines.add(item.toString());
-            }
-        }
-        return lines;
+    private List<UiFrameworkScanner.IndexedWidget> collectScreenWidgets(Screen screen, JsonArray uiFluidTanks, JsonArray uiProgressBars) {
+        return UiFrameworkScanner.collectAll(screen, bridge, shim, uiFluidTanks, uiProgressBars);
     }
 
     private void syncMousePosition(double guiX, double guiY) {
@@ -823,7 +904,7 @@ final class McClientOps {
         }
     }
 
-    private record ResolvedTarget(double x, double y, String desc, IndexedWidget widget, Slot slot) {}
+    private record ResolvedTarget(double x, double y, String desc, UiFrameworkScanner.IndexedWidget widget, Slot slot) {}
 
     private ResolvedTarget resolveUiTarget(Screen screen, Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText) {
         if (slotIndex != null) {
@@ -842,8 +923,8 @@ final class McClientOps {
         }
 
         if (widgetIndex != null || (widgetText != null && !widgetText.isBlank())) {
-            List<IndexedWidget> widgets = collectScreenWidgets(screen, null, null);
-            IndexedWidget chosen = null;
+            List<UiFrameworkScanner.IndexedWidget> widgets = collectScreenWidgets(screen, null, null);
+            UiFrameworkScanner.IndexedWidget chosen = null;
             if (widgetIndex != null) {
                 if (widgetIndex < 0 || widgetIndex >= widgets.size()) {
                     throw new IllegalArgumentException("widget_index out of range: " + widgetIndex + " (count=" + widgets.size() + ")");
@@ -851,9 +932,19 @@ final class McClientOps {
                 chosen = widgets.get(widgetIndex);
             } else {
                 String needle = widgetText.toLowerCase(Locale.ROOT);
-                for (IndexedWidget w : widgets) {
-                    if (w.visible() && (w.text().toLowerCase(Locale.ROOT).contains(needle)
-                            || w.id().toLowerCase(Locale.ROOT).contains(needle))) {
+                for (UiFrameworkScanner.IndexedWidget w : widgets) {
+                    if (!w.visible()) continue;
+                    boolean matched = w.text().toLowerCase(Locale.ROOT).contains(needle)
+                            || w.id().toLowerCase(Locale.ROOT).contains(needle);
+                    if (!matched && w.tooltips() != null) {
+                        for (String line : w.tooltips()) {
+                            if (line.toLowerCase(Locale.ROOT).contains(needle)) {
+                                matched = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (matched) {
                         chosen = w;
                         break;
                     }
@@ -893,19 +984,26 @@ final class McClientOps {
         screen.mouseMoved(target.x(), target.y());
 
         JsonArray tooltips = new JsonArray();
-        if (target.slot() != null && target.slot().hasItem()) {
-            JsonObject itemObj = bridge.serializeItemStack(target.slot().getItem(), mc.player, mc.level, true, false);
-            if (itemObj.has("tooltips")) {
-                itemObj.getAsJsonArray("tooltips").forEach(tooltips::add);
+        if (target.slot() != null) {
+            if (target.slot().hasItem()) {
+                JsonObject itemObj = bridge.serializeItemStack(target.slot().getItem(), mc.player, mc.level, true, false);
+                if (itemObj.has("tooltips")) {
+                    itemObj.getAsJsonArray("tooltips").forEach(tooltips::add);
+                }
+            } else {
+                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(target.slot());
+                if (cf != null) {
+                    tooltips.add(cf.get("fluid_id").getAsString() + ": " + cf.get("amount_mb").getAsLong()
+                            + (cf.has("capacity_mb") ? "/" + cf.get("capacity_mb").getAsLong() : "") + " mB");
+                }
             }
         }
         if (target.widget() != null && target.widget().tooltips() != null) {
             for (String line : target.widget().tooltips()) tooltips.add(line);
         }
-        // Check LDLib hover tooltip or widget hit at (x, y)
-        if (tooltips.isEmpty()) {
-            List<IndexedWidget> all = collectScreenWidgets(screen, null, null);
-            for (IndexedWidget w : all) {
+        if (tooltips.size() == 0) {
+            List<UiFrameworkScanner.IndexedWidget> all = collectScreenWidgets(screen, null, null);
+            for (UiFrameworkScanner.IndexedWidget w : all) {
                 if (w.visible() && target.x() >= w.x() && target.x() <= w.x() + w.width()
                         && target.y() >= w.y() && target.y() <= w.y() + w.height()) {
                     if (w.tooltips() != null && !w.tooltips().isEmpty()) {
@@ -927,6 +1025,9 @@ final class McClientOps {
             o.addProperty("slot_index", target.slot().index);
             if (target.slot().hasItem()) {
                 o.add("item", bridge.serializeItemStack(target.slot().getItem(), mc.player, mc.level, false, false));
+            } else {
+                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(target.slot());
+                if (cf != null) o.add("fluid", cf);
             }
         }
         o.add("tooltips", tooltips);
@@ -974,20 +1075,24 @@ final class McClientOps {
         return o;
     }
 
-    JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText, int button, boolean doubleClick) {
+    JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText,
+                       int button, boolean doubleClick, boolean shift, boolean ctrl, boolean alt) {
         Screen screen = requireOpenScreen();
         ResolvedTarget target = resolveUiTarget(screen, x, y, widgetIndex, slotIndex, widgetText);
         double clickX = target.x();
         double clickY = target.y();
 
-        syncMousePosition(clickX, clickY);
-        screen.mouseMoved(clickX, clickY);
-        boolean handled = screen.mouseClicked(clickX, clickY, button);
-        screen.mouseReleased(clickX, clickY, button);
-        if (doubleClick) {
-            handled = screen.mouseClicked(clickX, clickY, button) || handled;
+        boolean handled = UiInputModifiers.withModifiers(shift, ctrl, alt, () -> {
+            syncMousePosition(clickX, clickY);
+            screen.mouseMoved(clickX, clickY);
+            boolean h = screen.mouseClicked(clickX, clickY, button);
             screen.mouseReleased(clickX, clickY, button);
-        }
+            if (doubleClick) {
+                h = screen.mouseClicked(clickX, clickY, button) || h;
+                screen.mouseReleased(clickX, clickY, button);
+            }
+            return h;
+        });
 
         JsonObject o = new JsonObject();
         o.addProperty("clicked", true);
@@ -996,6 +1101,9 @@ final class McClientOps {
         o.addProperty("x", McCommonGameBridge.round2(clickX));
         o.addProperty("y", McCommonGameBridge.round2(clickY));
         o.addProperty("button", button);
+        if (shift) o.addProperty("shift", true);
+        if (ctrl) o.addProperty("ctrl", true);
+        if (alt) o.addProperty("alt", true);
         Screen after = Minecraft.getInstance().screen;
         o.addProperty("screen_after", after != null ? after.getClass().getSimpleName() : "none");
         return o;
@@ -1027,13 +1135,13 @@ final class McClientOps {
     JsonObject uiTypeText(String text, Integer widgetIndex, boolean clearFirst, boolean submit) {
         Screen screen = requireOpenScreen();
         EditBox targetBox = null;
-        List<IndexedWidget> widgets = collectScreenWidgets(screen, null, null);
+        List<UiFrameworkScanner.IndexedWidget> widgets = collectScreenWidgets(screen, null, null);
 
         if (widgetIndex != null) {
             if (widgetIndex < 0 || widgetIndex >= widgets.size()) {
                 throw new IllegalArgumentException("widget_index out of range: " + widgetIndex);
             }
-            IndexedWidget w = widgets.get(widgetIndex);
+            UiFrameworkScanner.IndexedWidget w = widgets.get(widgetIndex);
             if (w.listener() instanceof EditBox eb) targetBox = eb;
             double cx = w.x() + w.width() / 2.0;
             double cy = w.y() + w.height() / 2.0;
@@ -1047,7 +1155,7 @@ final class McClientOps {
             if (focused instanceof EditBox eb) {
                 targetBox = eb;
             } else {
-                for (IndexedWidget w : widgets) {
+                for (UiFrameworkScanner.IndexedWidget w : widgets) {
                     if (w.listener() instanceof EditBox eb && eb.visible && eb.isFocused()) {
                         targetBox = eb;
                         break;
@@ -1065,7 +1173,10 @@ final class McClientOps {
             }
         } else {
             if (clearFirst) {
-                screen.keyPressed(65, 0, 2);
+                UiInputModifiers.withModifiers(false, true, false, () -> {
+                    screen.keyPressed(65, 0, 2);
+                    return null;
+                });
                 screen.keyPressed(259, 0, 0);
             }
             for (char ch : text.toCharArray()) {
@@ -1086,8 +1197,14 @@ final class McClientOps {
 
     JsonObject uiKeyPress(int code, int mods) {
         Screen screen = requireOpenScreen();
-        boolean pressed = screen.keyPressed(code, 0, mods);
-        screen.keyReleased(code, 0, mods);
+        boolean shift = (mods & 1) != 0;
+        boolean ctrl = (mods & 2) != 0;
+        boolean alt = (mods & 4) != 0;
+        boolean pressed = UiInputModifiers.withModifiers(shift, ctrl, alt, () -> {
+            boolean p = screen.keyPressed(code, 0, mods);
+            screen.keyReleased(code, 0, mods);
+            return p;
+        });
         JsonObject o = new JsonObject();
         o.addProperty("key_code", code);
         o.addProperty("modifiers", mods);
@@ -1097,13 +1214,15 @@ final class McClientOps {
         return o;
     }
 
-    JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY) {
+    JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY, boolean shift, boolean ctrl, boolean alt) {
         Screen screen = requireOpenScreen();
         double sx = x != null ? x : screen.width / 2.0;
         double sy = y != null ? y : screen.height / 2.0;
-        syncMousePosition(sx, sy);
-        screen.mouseMoved(sx, sy);
-        boolean handled = shim.dispatchMouseScrolled(screen, sx, sy, deltaX, deltaY);
+        boolean handled = UiInputModifiers.withModifiers(shift, ctrl, alt, () -> {
+            syncMousePosition(sx, sy);
+            screen.mouseMoved(sx, sy);
+            return shim.dispatchMouseScrolled(screen, sx, sy, deltaX, deltaY);
+        });
         JsonObject o = new JsonObject();
         o.addProperty("scrolled", true);
         o.addProperty("handled", handled);
@@ -1111,6 +1230,9 @@ final class McClientOps {
         o.addProperty("y", McCommonGameBridge.round2(sy));
         o.addProperty("delta_x", deltaX);
         o.addProperty("delta_y", deltaY);
+        if (shift) o.addProperty("shift", true);
+        if (ctrl) o.addProperty("ctrl", true);
+        if (alt) o.addProperty("alt", true);
         return o;
     }
 

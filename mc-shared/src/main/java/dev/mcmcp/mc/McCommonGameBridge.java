@@ -2,16 +2,25 @@ package dev.mcmcp.mc;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.datafixers.util.Pair;
 import dev.mcmcp.core.bridge.GameBridge;
 import dev.mcmcp.core.config.McpBridgeConfig;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
@@ -26,24 +35,33 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /**
  * Shared cross-version (MC 1.20.x & 1.21.x) and cross-loader (Fabric, Forge, NeoForge)
@@ -92,6 +110,19 @@ public class McCommonGameBridge implements GameBridge {
     @Override public boolean isClient() { return clientOps != null; }
     @Override public boolean isModLoaded(String modId) { return platform.isModLoaded(modId); }
     @Override public List<ModInfo> getLoadedMods() { return platform.getLoadedMods(); }
+    @Override public Path getConfigDir() { return platform.getConfigDir(); }
+
+    @Override
+    public Path getServerConfigDir() {
+        MinecraftServer server = resolveServer();
+        if (server == null) return null;
+        try {
+            Path root = server.getWorldPath(LevelResource.ROOT);
+            return root != null ? root.resolve("serverconfig") : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 
     @Override
     public boolean isInWorld() {
@@ -331,6 +362,442 @@ public class McCommonGameBridge implements GameBridge {
             out.add("players", players);
             return out;
         });
+    }
+
+    @Override
+    public JsonObject listDimensions(String filter) throws Exception {
+        String lcFilter = (filter != null && !filter.isBlank()) ? filter.toLowerCase(Locale.ROOT) : null;
+        if (hasIntegratedOrDedicatedServer()) {
+            return runOnServerThread(() -> {
+                MinecraftServer server = resolveServer();
+                if (server == null) throw new IllegalStateException("Server not running.");
+                Object spObj = getServerPlayerObject();
+                String currentDim = (spObj instanceof ServerPlayer sp)
+                        ? sp.serverLevel().dimension().location().toString()
+                        : server.overworld().dimension().location().toString();
+
+                JsonObject out = new JsonObject();
+                out.addProperty("current_dimension", currentDim);
+                out.addProperty("source", "server");
+
+                JsonArray dims = new JsonArray();
+                for (ServerLevel lvl : server.getAllLevels()) {
+                    String id = lvl.dimension().location().toString();
+                    if (lcFilter != null && !id.toLowerCase(Locale.ROOT).contains(lcFilter)) continue;
+                    dims.add(serializeDimensionInfo(lvl, id.equals(currentDim)));
+                }
+                out.addProperty("count", dims.size());
+                out.add("dimensions", dims);
+                return out;
+            });
+        }
+
+        return runOnMainThread(() -> {
+            Level level = resolveAnyLevel();
+            if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
+            String currentDim = level.dimension().location().toString();
+
+            JsonObject out = new JsonObject();
+            out.addProperty("current_dimension", currentDim);
+            out.addProperty("source", "client");
+
+            JsonArray dims = new JsonArray();
+            Set<String> seen = new LinkedHashSet<>();
+            if (lcFilter == null || currentDim.toLowerCase(Locale.ROOT).contains(lcFilter)) {
+                dims.add(serializeDimensionInfo(level, true));
+                seen.add(currentDim);
+            }
+            if (clientOps != null) {
+                for (String knownId : clientOps.getKnownClientDimensionIds()) {
+                    if (seen.contains(knownId)) continue;
+                    if (lcFilter != null && !knownId.toLowerCase(Locale.ROOT).contains(lcFilter)) continue;
+                    JsonObject d = new JsonObject();
+                    d.addProperty("id", knownId);
+                    d.addProperty("is_current", false);
+                    d.addProperty("loaded_locally", false);
+                    dims.add(d);
+                    seen.add(knownId);
+                }
+            }
+            out.addProperty("count", dims.size());
+            out.add("dimensions", dims);
+            return out;
+        });
+    }
+
+    private JsonObject serializeDimensionInfo(Level lvl, boolean isCurrent) {
+        JsonObject d = new JsonObject();
+        DimensionType dt = lvl.dimensionType();
+        d.addProperty("id", lvl.dimension().location().toString());
+        d.addProperty("is_current", isCurrent);
+        d.addProperty("loaded_locally", true);
+        d.addProperty("coordinate_scale", dt.coordinateScale());
+        d.addProperty("min_build_height", lvl.getMinBuildHeight());
+        d.addProperty("max_build_height", lvl.getMaxBuildHeight());
+        d.addProperty("height", dt.height());
+        d.addProperty("logical_height", dt.logicalHeight());
+        d.addProperty("sea_level", lvl.getSeaLevel());
+        d.addProperty("has_skylight", dt.hasSkyLight());
+        d.addProperty("has_ceiling", dt.hasCeiling());
+        d.addProperty("ultra_warm", dt.ultraWarm());
+        d.addProperty("natural", dt.natural());
+        d.addProperty("bed_works", dt.bedWorks());
+        d.addProperty("respawn_anchor_works", dt.respawnAnchorWorks());
+        d.addProperty("piglin_safe", dt.piglinSafe());
+        d.addProperty("has_raids", dt.hasRaids());
+        d.addProperty("day_time", lvl.getDayTime());
+        d.addProperty("is_day", lvl.isDay());
+        d.addProperty("is_raining", lvl.isRaining());
+        d.addProperty("is_thundering", lvl.isThundering());
+
+        BlockPos spawn = lvl.getSharedSpawnPos();
+        JsonObject spawnObj = new JsonObject();
+        spawnObj.addProperty("x", spawn.getX());
+        spawnObj.addProperty("y", spawn.getY());
+        spawnObj.addProperty("z", spawn.getZ());
+        d.add("spawn", spawnObj);
+
+        JsonArray players = new JsonArray();
+        for (Player p : lvl.players()) {
+            JsonObject po = new JsonObject();
+            po.addProperty("name", p.getName().getString());
+            po.addProperty("x", round2(p.getX()));
+            po.addProperty("y", round2(p.getY()));
+            po.addProperty("z", round2(p.getZ()));
+            players.add(po);
+        }
+        d.addProperty("player_count", players.size());
+        d.add("players", players);
+        return d;
+    }
+
+    @Override
+    public JsonObject locateBiome(String biome, String dimension, Integer x, Integer y, Integer z,
+                                  int radius, int horizontalStep, int verticalStep, boolean listOnly) throws Exception {
+        if (!hasIntegratedOrDedicatedServer()) {
+            return runOnMainThread(() -> {
+                Level level = resolveAnyLevel();
+                if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
+                Optional<Registry<Biome>> regOpt = level.registryAccess().registry(Registries.BIOME);
+                JsonObject out = new JsonObject();
+                out.addProperty("dimension", level.dimension().location().toString());
+                out.addProperty("query", biome != null ? biome : "");
+                List<String> matchedIds = new ArrayList<>();
+                if (regOpt.isPresent()) {
+                    for (Holder.Reference<Biome> ref : matchHolders(regOpt.get(), Registries.BIOME, biome)) {
+                        matchedIds.add(ref.key().location().toString());
+                    }
+                }
+                if (listOnly) {
+                    out.addProperty("list_only", true);
+                    out.addProperty("total_matches", matchedIds.size());
+                    out.add("biomes", toStringArray(matchedIds, 200));
+                    return out;
+                }
+                out.addProperty("found", false);
+                out.addProperty("requires_server", true);
+                out.addProperty("reason", "Biome terrain search requires integrated or dedicated server access.");
+                out.add("matched_biomes", toStringArray(matchedIds, 30));
+                if (!matchedIds.isEmpty()) {
+                    out.addProperty("suggested_command", "locate biome " + matchedIds.get(0));
+                }
+                return out;
+            });
+        }
+
+        return runOnServerThread(() -> {
+            MinecraftServer server = resolveServer();
+            if (server == null) throw new IllegalStateException("Server not running.");
+            ServerLevel targetLevel = resolveTargetServerLevel(server, dimension);
+            Registry<Biome> biomeReg = targetLevel.registryAccess().registryOrThrow(Registries.BIOME);
+
+            List<Holder.Reference<Biome>> matched = matchHolders(biomeReg, Registries.BIOME, biome);
+            List<String> matchedIds = matched.stream().map(r -> r.key().location().toString()).sorted().toList();
+
+            JsonObject out = new JsonObject();
+            out.addProperty("dimension", targetLevel.dimension().location().toString());
+            out.addProperty("query", biome != null ? biome : "");
+
+            if (listOnly) {
+                out.addProperty("list_only", true);
+                out.addProperty("total_matches", matchedIds.size());
+                out.add("biomes", toStringArray(matchedIds, 200));
+                return out;
+            }
+
+            BlockPos origin = resolveLocateOrigin(targetLevel, x, y, z);
+            out.add("origin", blockPosJson(origin));
+            out.addProperty("radius", radius);
+
+            if (matched.isEmpty()) {
+                out.addProperty("found", false);
+                out.addProperty("reason", "No registered biome matched '" + biome + "'. Use list_only=true to browse biomes.");
+                return out;
+            }
+
+            Set<ResourceKey<Biome>> keySet = new LinkedHashSet<>();
+            for (Holder.Reference<Biome> ref : matched) {
+                keySet.add(ref.key());
+            }
+            Predicate<Holder<Biome>> predicate = holder -> holder.unwrapKey().map(keySet::contains).orElse(false);
+
+            Pair<BlockPos, Holder<Biome>> result = targetLevel.findClosestBiome3d(
+                    predicate, origin, radius, horizontalStep, verticalStep);
+            out.add("matched_biomes", toStringArray(matchedIds, 30));
+
+            if (result == null) {
+                out.addProperty("found", false);
+                out.addProperty("reason", "No matching biome found within " + radius + " blocks in " + targetLevel.dimension().location() + ".");
+                return out;
+            }
+
+            BlockPos foundPos = result.getFirst();
+            String foundId = result.getSecond().unwrapKey().map(k -> k.location().toString()).orElse("unknown");
+            double dx = foundPos.getX() - origin.getX();
+            double dy = foundPos.getY() - origin.getY();
+            double dz = foundPos.getZ() - origin.getZ();
+
+            out.addProperty("found", true);
+            out.addProperty("biome", foundId);
+            out.addProperty("x", foundPos.getX());
+            out.addProperty("y", foundPos.getY());
+            out.addProperty("z", foundPos.getZ());
+            out.addProperty("distance_2d", round2(Math.hypot(dx, dz)));
+            out.addProperty("distance_3d", round2(Math.sqrt(dx * dx + dy * dy + dz * dz)));
+            out.addProperty("tp_command", buildTeleportCommand(targetLevel, foundPos.getX(), foundPos.getY(), foundPos.getZ(), false));
+            return out;
+        });
+    }
+
+    @Override
+    public JsonObject locateStructure(String structure, String dimension, Integer x, Integer y, Integer z,
+                                      int radiusChunks, boolean skipExplored, boolean listOnly) throws Exception {
+        if (!hasIntegratedOrDedicatedServer()) {
+            return runOnMainThread(() -> {
+                Level level = resolveAnyLevel();
+                if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
+                Optional<Registry<Structure>> regOpt = level.registryAccess().registry(Registries.STRUCTURE);
+                JsonObject out = new JsonObject();
+                out.addProperty("dimension", level.dimension().location().toString());
+                out.addProperty("query", structure != null ? structure : "");
+                List<String> matchedIds = new ArrayList<>();
+                if (regOpt.isPresent()) {
+                    for (Holder.Reference<Structure> ref : matchHolders(regOpt.get(), Registries.STRUCTURE, structure)) {
+                        matchedIds.add(ref.key().location().toString());
+                    }
+                }
+                if (listOnly) {
+                    out.addProperty("list_only", true);
+                    out.addProperty("total_matches", matchedIds.size());
+                    out.add("structures", toStringArray(matchedIds, 200));
+                    return out;
+                }
+                out.addProperty("found", false);
+                out.addProperty("requires_server", true);
+                out.addProperty("reason", "Structure search requires integrated or dedicated server access.");
+                out.add("matched_structures", toStringArray(matchedIds, 30));
+                if (!matchedIds.isEmpty()) {
+                    out.addProperty("suggested_command", "locate structure " + matchedIds.get(0));
+                }
+                return out;
+            });
+        }
+
+        return runOnServerThread(() -> {
+            MinecraftServer server = resolveServer();
+            if (server == null) throw new IllegalStateException("Server not running.");
+            ServerLevel targetLevel = resolveTargetServerLevel(server, dimension);
+            Registry<Structure> structureReg = targetLevel.registryAccess().registryOrThrow(Registries.STRUCTURE);
+
+            List<Holder.Reference<Structure>> matched = matchHolders(structureReg, Registries.STRUCTURE, structure);
+            List<String> matchedIds = matched.stream().map(r -> r.key().location().toString()).sorted().toList();
+
+            JsonObject out = new JsonObject();
+            out.addProperty("dimension", targetLevel.dimension().location().toString());
+            out.addProperty("query", structure != null ? structure : "");
+
+            if (listOnly) {
+                out.addProperty("list_only", true);
+                out.addProperty("total_matches", matchedIds.size());
+                out.add("structures", toStringArray(matchedIds, 200));
+                return out;
+            }
+
+            BlockPos origin = resolveLocateOrigin(targetLevel, x, y, z);
+            out.add("origin", blockPosJson(origin));
+            out.addProperty("radius_chunks", radiusChunks);
+            out.addProperty("skip_explored", skipExplored);
+
+            if (matched.isEmpty()) {
+                out.addProperty("found", false);
+                out.addProperty("reason", "No registered structure matched '" + structure + "'. Use list_only=true to browse structures.");
+                return out;
+            }
+
+            HolderSet<Structure> holderSet = HolderSet.direct(matched);
+            Pair<BlockPos, Holder<Structure>> result = targetLevel.getChunkSource().getGenerator()
+                    .findNearestMapStructure(targetLevel, holderSet, origin, radiusChunks, skipExplored);
+            out.add("matched_structures", toStringArray(matchedIds, 30));
+
+            if (result == null) {
+                out.addProperty("found", false);
+                out.addProperty("reason", "No matching structure found within " + radiusChunks + " chunks in " + targetLevel.dimension().location() + ".");
+                return out;
+            }
+
+            BlockPos foundPos = result.getFirst();
+            String foundId = result.getSecond().unwrapKey().map(k -> k.location().toString()).orElse("unknown");
+            double dx = foundPos.getX() - origin.getX();
+            double dz = foundPos.getZ() - origin.getZ();
+
+            out.addProperty("found", true);
+            out.addProperty("structure", foundId);
+            out.addProperty("x", foundPos.getX());
+            out.addProperty("y", foundPos.getY());
+            out.addProperty("z", foundPos.getZ());
+            if (targetLevel.hasChunk(foundPos.getX() >> 4, foundPos.getZ() >> 4)) {
+                int surfY = targetLevel.getHeight(Heightmap.Types.WORLD_SURFACE, foundPos.getX(), foundPos.getZ());
+                out.addProperty("surface_y", surfY);
+            }
+            out.addProperty("distance_2d", round2(Math.hypot(dx, dz)));
+            out.addProperty("tp_command", buildTeleportCommand(targetLevel, foundPos.getX(), null, foundPos.getZ(), true));
+            return out;
+        });
+    }
+
+    private ServerLevel resolveTargetServerLevel(MinecraftServer server, String dimension) {
+        if (dimension != null && !dimension.isBlank()) {
+            String trimmed = dimension.trim();
+            ResourceLocation exact = ResourceLocation.tryParse(trimmed);
+            if (exact != null) {
+                ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, exact);
+                ServerLevel lvl = server.getLevel(key);
+                if (lvl != null) return lvl;
+            }
+            String lc = trimmed.toLowerCase(Locale.ROOT);
+            for (ServerLevel lvl : server.getAllLevels()) {
+                String id = lvl.dimension().location().toString().toLowerCase(Locale.ROOT);
+                String path = lvl.dimension().location().getPath().toLowerCase(Locale.ROOT);
+                if (id.equals(lc) || path.equals(lc) || id.contains(lc)) {
+                    return lvl;
+                }
+            }
+            throw new IllegalArgumentException("Unknown dimension '" + dimension + "'. Use mc_list_dimensions to see loaded dimensions.");
+        }
+        Object sl = getServerLevelObject();
+        if (sl instanceof ServerLevel serverLevel) return serverLevel;
+        return server.overworld();
+    }
+
+    private BlockPos resolveLocateOrigin(ServerLevel targetLevel, Integer x, Integer y, Integer z) {
+        if (x != null && z != null) {
+            return new BlockPos(x, y != null ? y : targetLevel.getSeaLevel(), z);
+        }
+        Object spObj = getServerPlayerObject();
+        if (spObj instanceof ServerPlayer sp && sp.serverLevel().dimension().equals(targetLevel.dimension())) {
+            BlockPos bp = sp.blockPosition();
+            return new BlockPos(x != null ? x : bp.getX(), y != null ? y : bp.getY(), z != null ? z : bp.getZ());
+        }
+        BlockPos spawn = targetLevel.getSharedSpawnPos();
+        return new BlockPos(x != null ? x : spawn.getX(), y != null ? y : Math.max(targetLevel.getSeaLevel(), spawn.getY()), z != null ? z : spawn.getZ());
+    }
+
+    private static <T> List<Holder.Reference<T>> matchHolders(
+            Registry<T> registry,
+            ResourceKey<? extends Registry<T>> registryKey,
+            String query
+    ) {
+        List<Holder.Reference<T>> all = registry.holders().toList();
+        if (query == null || query.isBlank()) {
+            return all;
+        }
+        String trimmed = query.trim();
+        if (trimmed.startsWith("#")) {
+            String tagStr = trimmed.substring(1);
+            ResourceLocation tagRl = ResourceLocation.tryParse(tagStr);
+            if (tagRl != null) {
+                TagKey<T> tagKey = TagKey.create(registryKey, tagRl);
+                Optional<HolderSet.Named<T>> named = registry.getTag(tagKey);
+                if (named.isPresent()) {
+                    List<Holder.Reference<T>> tagMatches = new ArrayList<>();
+                    for (Holder<T> h : named.get()) {
+                        if (h instanceof Holder.Reference<T> ref) {
+                            tagMatches.add(ref);
+                        } else {
+                            h.unwrapKey().flatMap(registry::getHolder).ifPresent(tagMatches::add);
+                        }
+                    }
+                    return tagMatches;
+                }
+            }
+            // Fuzzy fallback on tag names
+            String lcTag = tagStr.toLowerCase(Locale.ROOT);
+            Set<ResourceKey<T>> matchedKeys = new LinkedHashSet<>();
+            List<Holder.Reference<T>> fuzzyTagMatches = new ArrayList<>();
+            registry.getTags().forEach(pair -> {
+                String loc = pair.getFirst().location().toString().toLowerCase(Locale.ROOT);
+                if (loc.contains(lcTag)) {
+                    for (Holder<T> h : pair.getSecond()) {
+                        h.unwrapKey().ifPresent(k -> {
+                            if (matchedKeys.add(k)) {
+                                registry.getHolder(k).ifPresent(fuzzyTagMatches::add);
+                            }
+                        });
+                    }
+                }
+            });
+            return fuzzyTagMatches;
+        }
+
+        String lc = trimmed.toLowerCase(Locale.ROOT);
+        // 1. Exact full ID match (or minecraft:<query>)
+        List<Holder.Reference<T>> exactMatches = new ArrayList<>();
+        List<Holder.Reference<T>> pathExactMatches = new ArrayList<>();
+        List<Holder.Reference<T>> substringMatches = new ArrayList<>();
+        for (Holder.Reference<T> ref : all) {
+            ResourceLocation loc = ref.key().location();
+            String full = loc.toString().toLowerCase(Locale.ROOT);
+            String path = loc.getPath().toLowerCase(Locale.ROOT);
+            if (full.equals(lc) || (!lc.contains(":") && full.equals("minecraft:" + lc))) {
+                exactMatches.add(ref);
+            } else if (path.equals(lc)) {
+                pathExactMatches.add(ref);
+            } else if (full.contains(lc)) {
+                substringMatches.add(ref);
+            }
+        }
+        if (!exactMatches.isEmpty()) return exactMatches;
+        if (!pathExactMatches.isEmpty()) return pathExactMatches;
+        return substringMatches;
+    }
+
+    private static JsonObject blockPosJson(BlockPos pos) {
+        JsonObject o = new JsonObject();
+        o.addProperty("x", pos.getX());
+        o.addProperty("y", pos.getY());
+        o.addProperty("z", pos.getZ());
+        return o;
+    }
+
+    private static JsonArray toStringArray(List<String> items, int max) {
+        JsonArray arr = new JsonArray();
+        int count = 0;
+        for (String item : items) {
+            if (count >= max) break;
+            arr.add(item);
+            count++;
+        }
+        return arr;
+    }
+
+    private String buildTeleportCommand(ServerLevel targetLevel, int x, Integer y, int z, boolean useTildeY) {
+        String yStr = (useTildeY || y == null) ? "~" : String.valueOf(y);
+        String dimId = targetLevel.dimension().location().toString();
+        Object spObj = getServerPlayerObject();
+        if (spObj instanceof ServerPlayer sp && sp.serverLevel().dimension().equals(targetLevel.dimension())) {
+            return "tp @s " + x + " " + yStr + " " + z;
+        }
+        return "execute in " + dimId + " run tp @s " + x + " " + yStr + " " + z;
     }
 
     // --- Block Info ---
@@ -902,23 +1369,91 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public JsonObject executeCommand(String command) throws Exception {
+        return executeCommand(command, null, null, null, null, false, false);
+    }
+
+    @Override
+    public JsonObject executeCommand(String command, String dimension, Double x, Double y, Double z,
+                                     boolean asClient, boolean asConsole) throws Exception {
         String cleaned = command != null ? command.trim() : "";
         if (cleaned.startsWith("/")) cleaned = cleaned.substring(1);
         if (cleaned.isEmpty()) throw new IllegalArgumentException("Command cannot be empty.");
         final String cmd = cleaned;
 
+        if (!asClient && hasIntegratedOrDedicatedServer()) {
+            return runOnServerThread(() -> {
+                MinecraftServer server = resolveServer();
+                if (server == null) throw new IllegalStateException("Server not running.");
+
+                List<String> outputLines = new ArrayList<>();
+                CommandSource collector = new CommandSource() {
+                    @Override
+                    public void sendSystemMessage(Component component) {
+                        if (component != null) {
+                            outputLines.add(component.getString());
+                        }
+                    }
+
+                    @Override
+                    public boolean acceptsSuccess() {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean acceptsFailure() {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean shouldInformAdmins() {
+                        return false;
+                    }
+                };
+
+                Object spObj = asConsole ? null : getServerPlayerObject();
+                CommandSourceStack source = (spObj instanceof ServerPlayer sp)
+                        ? sp.createCommandSourceStack()
+                        : server.createCommandSourceStack();
+                source = source.withSource(collector).withPermission(4);
+
+                if (dimension != null && !dimension.isBlank()) {
+                    ServerLevel targetLvl = resolveTargetServerLevel(server, dimension);
+                    source = source.withLevel(targetLvl);
+                }
+                if (x != null || y != null || z != null) {
+                    Vec3 curPos = source.getPosition();
+                    source = source.withPosition(new Vec3(
+                            x != null ? x : curPos.x,
+                            y != null ? y : curPos.y,
+                            z != null ? z : curPos.z
+                    ));
+                }
+
+                McVersionShim.CommandExecResult exec = shim.executeServerCommand(server, source, cmd);
+                JsonObject o = new JsonObject();
+                o.addProperty("executed", true);
+                o.addProperty("success", exec.success());
+                o.addProperty("return_value", exec.returnValue());
+                o.addProperty("mode", "server_dispatcher");
+                o.addProperty("command", cmd);
+                o.addProperty("dimension", source.getLevel().dimension().location().toString());
+                if (exec.error() != null && !exec.error().isBlank()) {
+                    o.addProperty("error", exec.error());
+                }
+                JsonArray outArr = new JsonArray();
+                for (String line : outputLines) {
+                    outArr.add(line);
+                }
+                o.add("output", outArr);
+                o.addProperty("output_text", String.join("\n", outputLines));
+                return o;
+            });
+        }
+
         if (clientOps != null) {
             return runOnMainThread(() -> clientOps.sendClientCommand(cmd));
         }
-        return runOnServerThread(() -> {
-            MinecraftServer server = resolveServer();
-            if (server == null) throw new IllegalStateException("Server not running.");
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), cmd);
-            JsonObject o = new JsonObject();
-            o.addProperty("executed", true);
-            o.addProperty("command", cmd);
-            return o;
-        });
+        throw new IllegalStateException("No Minecraft server or client connection available to execute command.");
     }
 
     @Override
@@ -930,8 +1465,14 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public JsonObject playerLook(Double yaw, Double pitch, Double targetX, Double targetY, Double targetZ) throws Exception {
+        return playerLook(yaw, pitch, null, null, targetX, targetY, targetZ, null);
+    }
+
+    @Override
+    public JsonObject playerLook(Double yaw, Double pitch, Double deltaYaw, Double deltaPitch,
+                                 Double targetX, Double targetY, Double targetZ, Integer entityId) throws Exception {
         requireClientOps("mc_player_look");
-        return runOnMainThread(() -> clientOps.playerLook(yaw, pitch, targetX, targetY, targetZ));
+        return runOnMainThread(() -> clientOps.playerLook(yaw, pitch, deltaYaw, deltaPitch, targetX, targetY, targetZ, entityId));
     }
 
     @Override
@@ -950,36 +1491,81 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public JsonObject interactBlock(int x, int y, int z, String face, String hand, boolean lookAt) throws Exception {
+        return interactBlock(Integer.valueOf(x), Integer.valueOf(y), Integer.valueOf(z), face, hand, lookAt, false);
+    }
+
+    @Override
+    public JsonObject interactBlock(Integer x, Integer y, Integer z, String face, String hand, boolean lookAt, boolean sneak) throws Exception {
         requireClientOps("mc_interact_block");
         Direction dir = parseDirection(face);
         boolean offHand = "off".equalsIgnoreCase(hand);
-        return runOnMainThread(() -> clientOps.interactBlock(x, y, z, dir, offHand, lookAt));
+        return runOnMainThread(() -> clientOps.interactBlock(x, y, z, dir, offHand, lookAt, sneak));
+    }
+
+    @Override
+    public JsonObject clickBlock(Integer x, Integer y, Integer z, String button, String face, String hand,
+                                 boolean sneak, boolean lookAt, int holdTicks) throws Exception {
+        requireClientOps("mc_click_block");
+        Direction dir = parseDirection(face);
+        boolean offHand = "off".equalsIgnoreCase(hand);
+        int clampedHold = Math.max(0, Math.min(holdTicks, 200));
+        return runOnMainThread(() -> clientOps.clickBlock(x, y, z, button, dir, offHand, sneak, lookAt, clampedHold));
     }
 
     @Override
     public JsonObject interactEntity(int entityId, String hand) throws Exception {
+        return interactEntity(entityId, hand, false, true);
+    }
+
+    @Override
+    public JsonObject interactEntity(int entityId, String hand, boolean sneak, boolean lookAt) throws Exception {
         requireClientOps("mc_interact_entity");
         boolean offHand = "off".equalsIgnoreCase(hand);
-        return runOnMainThread(() -> clientOps.interactEntity(entityId, offHand));
+        return runOnMainThread(() -> clientOps.interactEntity(entityId, offHand, sneak, lookAt));
     }
 
     @Override
     public JsonObject useItem(String hand) throws Exception {
+        return useItem(hand, "right", false, "air", null, null, null, "up", null, true, 0);
+    }
+
+    @Override
+    public JsonObject useItem(String hand, String button, boolean sneak, String targetType,
+                              Integer x, Integer y, Integer z, String face, Integer entityId,
+                              boolean lookAt, int holdTicks) throws Exception {
         requireClientOps("mc_use_item");
+        Direction dir = parseDirection(face);
         boolean offHand = "off".equalsIgnoreCase(hand);
-        return runOnMainThread(() -> clientOps.useItem(offHand));
+        int clampedHold = Math.max(0, Math.min(holdTicks, 200));
+        return runOnMainThread(() -> clientOps.useItem(offHand, button, sneak, targetType, x, y, z, dir, entityId, lookAt, clampedHold));
     }
 
     @Override
     public JsonObject attack(Integer entityId) throws Exception {
+        return attack(entityId, null, null, null, "up", false, true);
+    }
+
+    @Override
+    public JsonObject attack(Integer entityId, Integer x, Integer y, Integer z, String face,
+                             boolean sneak, boolean lookAt) throws Exception {
         requireClientOps("mc_attack");
-        return runOnMainThread(() -> clientOps.attack(entityId));
+        Direction dir = parseDirection(face);
+        return runOnMainThread(() -> clientOps.attack(entityId, x, y, z, dir, sneak, lookAt));
     }
 
     @Override
     public JsonObject dropItem(boolean all) throws Exception {
         requireClientOps("mc_drop_item");
         return runOnMainThread(() -> clientOps.dropItem(all));
+    }
+
+    @Override
+    public JsonObject openUi(String type, Integer x, Integer y, Integer z, Integer entityId,
+                             String face, String hand, boolean sneak) throws Exception {
+        requireClientOps("mc_ui_open");
+        Direction dir = parseDirection(face);
+        boolean offHand = "off".equalsIgnoreCase(hand);
+        return runOnMainThread(() -> clientOps.openUi(type, x, y, z, entityId, dir, offHand, sneak));
     }
 
     // --- UI ---
@@ -992,13 +1578,19 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public JsonObject uiClick(Double x, Double y, Integer widgetIndex, String widgetText, int button, boolean doubleClick) throws Exception {
-        return uiClick(x, y, widgetIndex, null, widgetText, button, doubleClick);
+        return uiClick(x, y, widgetIndex, null, widgetText, button, doubleClick, false, false, false);
     }
 
     @Override
     public JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText, int button, boolean doubleClick) throws Exception {
+        return uiClick(x, y, widgetIndex, slotIndex, widgetText, button, doubleClick, false, false, false);
+    }
+
+    @Override
+    public JsonObject uiClick(Double x, Double y, Integer widgetIndex, Integer slotIndex, String widgetText,
+                              int button, boolean doubleClick, boolean shift, boolean ctrl, boolean alt) throws Exception {
         requireClientOps("mc_ui_click");
-        return runOnMainThread(() -> clientOps.uiClick(x, y, widgetIndex, slotIndex, widgetText, button, doubleClick));
+        return runOnMainThread(() -> clientOps.uiClick(x, y, widgetIndex, slotIndex, widgetText, button, doubleClick, shift, ctrl, alt));
     }
 
     @Override
@@ -1036,8 +1628,13 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY) throws Exception {
+        return uiScroll(x, y, deltaX, deltaY, false, false, false);
+    }
+
+    @Override
+    public JsonObject uiScroll(Double x, Double y, double deltaX, double deltaY, boolean shift, boolean ctrl, boolean alt) throws Exception {
         requireClientOps("mc_ui_scroll");
-        return runOnMainThread(() -> clientOps.uiScroll(x, y, deltaX, deltaY));
+        return runOnMainThread(() -> clientOps.uiScroll(x, y, deltaX, deltaY, shift, ctrl, alt));
     }
 
     @Override

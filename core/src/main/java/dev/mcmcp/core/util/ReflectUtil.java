@@ -43,6 +43,11 @@ public final class ReflectUtil {
         return invokeOnClass(target.getClass(), target, methodName, args);
     }
 
+    public static Object invoke(Object target, String methodName, Class<?>[] paramTypes, Object... args) {
+        if (target == null) return null;
+        return invokeOnClassWithTypes(target.getClass(), target, methodName, paramTypes, args);
+    }
+
     public static Object invokeStatic(String className, String methodName, Object... args) {
         Class<?> cls = findClass(className);
         if (cls == null) return null;
@@ -52,6 +57,59 @@ public final class ReflectUtil {
     public static Object invokeStatic(Class<?> cls, String methodName, Object... args) {
         if (cls == null) return null;
         return invokeOnClass(cls, null, methodName, args);
+    }
+
+    public static Object invokeStatic(Class<?> cls, String methodName, Class<?>[] paramTypes, Object... args) {
+        if (cls == null) return null;
+        return invokeOnClassWithTypes(cls, null, methodName, paramTypes, args);
+    }
+
+    public static boolean hasMethod(Object target, String methodName) {
+        if (target == null || methodName == null) return false;
+        Class<?> cur = target.getClass();
+        for (Method m : cur.getMethods()) {
+            if (m.getName().equals(methodName)) return true;
+        }
+        while (cur != null && cur != Object.class) {
+            for (Method m : cur.getDeclaredMethods()) {
+                if (m.getName().equals(methodName)) return true;
+            }
+            cur = cur.getSuperclass();
+        }
+        return false;
+    }
+
+    private static Object invokeOnClassWithTypes(Class<?> cls, Object target, String methodName, Class<?>[] paramTypes, Object... args) {
+        if (paramTypes != null) {
+            boolean allNonNull = true;
+            for (Class<?> pt : paramTypes) {
+                if (pt == null) {
+                    allNonNull = false;
+                    break;
+                }
+            }
+            if (allNonNull) {
+                try {
+                    Method exact = cls.getMethod(methodName, paramTypes);
+                    exact.setAccessible(true);
+                    return exact.invoke(target, args);
+                } catch (Throwable ignored) {
+                    Class<?> cur = cls;
+                    while (cur != null && cur != Object.class) {
+                        try {
+                            Method exact = cur.getDeclaredMethod(methodName, paramTypes);
+                            exact.setAccessible(true);
+                            return exact.invoke(target, args);
+                        } catch (NoSuchMethodException ignored2) {
+                            cur = cur.getSuperclass();
+                        } catch (Throwable ignored3) {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return invokeOnClass(cls, target, methodName, args);
     }
 
     private static Object invokeOnClass(Class<?> cls, Object target, String methodName, Object... args) {
@@ -176,7 +234,10 @@ public final class ReflectUtil {
     }
 
     public static Object getStaticField(String className, String fieldName) {
-        Class<?> cls = findClass(className);
+        return getStaticField(findClass(className), fieldName);
+    }
+
+    public static Object getStaticField(Class<?> cls, String fieldName) {
         if (cls == null) return null;
         try {
             Field f = cls.getDeclaredField(fieldName);

@@ -1,6 +1,6 @@
 ---
 name: minecraft-mcmcp
-description: Control and inspect a live Minecraft instance (1.20.x / 1.21.x, Fabric / Forge / NeoForge / Quilt) through the auto-discovering `mcmcp` CLI backed by MC MCP Bridge. Use whenever the user wants to inspect or operate a running Minecraft client/server, take screenshots, query world/blocks/items/player/entities, execute gameplay actions or commands, inspect/control any open GUI, diagnose modded tech/magic machines (Mekanism, Thermal, Powah, GTCEu, EnderIO, Pipez, Create, Oritech, Botania, Modular Machinery, Draconic Evolution, etc.), manage AE2 or Refined Storage (RS1/RS2) networks/auto-crafting, or track/claim FTB Quests. Resilient to dynamic Minecraft starts, stops, and restarts without relying on a persistent MCP connection.
+description: Control and inspect a live Minecraft instance (1.20.x / 1.21.x, Fabric / Forge / NeoForge / Quilt) through the auto-discovering `mcmcp` CLI backed by MC MCP Bridge. Use whenever the user wants to inspect or operate a running Minecraft client/server, take screenshots, query world/dimensions/biomes/structures/blocks/items/player/entities, locate biomes or structures, control player movement/aiming/left-right clicks (with or without Shift)/item usage/opening & closing GUIs, list/view/form-inspect/edit/save ANY mod config (TOML/JSON/properties/live ModConfig), execute slash commands, inspect/control any open GUI, operate Useless Mod (无用之物) & Useless Stretcher (无用担架) machines and carried wands/staves (造化杖 / WondrousStaffItem), diagnose modded tech/magic/storage blocks (Mekanism, Thermal, Powah, GTCEu, Modern Industrialization, Immersive Engineering/沉浸工艺, Functional Storage, Astral Sorcery/星辉魔法, Industrial Foregoing/工业先锋, EnderIO, Pipez, Extended Crafting, Create, Oritech, Botania, Ars Nouveau/新生魔艺, Iron's Spells/铁魔法, Sophisticated Storage/精妙存储, Sophisticated Backpacks/精妙背包, Modular Machinery, Draconic Evolution, etc.), manage AE2 or Refined Storage (RS1/RS2) networks/auto-crafting, or track/claim FTB Quests. Resilient to dynamic Minecraft starts, stops, and restarts without relying on a persistent MCP connection.
 ---
 
 # Minecraft Control via `mcmcp` (MC MCP Bridge)
@@ -22,7 +22,7 @@ Always verify instance availability before running stateful gameplay or UI actio
    ```bash
    mcmcp status
    ```
-   Check `in_world`, `side` (`client` vs `dedicated_server`), `allow_actions`, `allow_commands`, and `integrations` (29 ATM10/AE2-ecosystem/tech/magic/storage/quest integrations: `ftbquests`, `ae2`, `extendedae`, `ae2cs`, `ae2lt`, `omnisequence`, `neoecoae`, `justdirethings`, `refinedstorage`, `mekanism`, `thermal`, `powah`, `gtceu`, `modern_industrialization`, `industrialforegoing`, `enderio`, `pipez`, `create`, `oritech`, `pneumaticcraft`, `extremereactors`, `fluxnetworks`, `ars_nouveau`, `botania`, `productivebees`, `modularmachinery`, `draconicevolution`, `curios`, `jei`). Any unlisted mod automatically falls back to the 5-layer universal inspector (`mcmcp machine inspect`).
+   Check `in_world`, `side` (`client` vs `dedicated_server`), `allow_actions`, `allow_commands`, and `integrations` (38 integrations: `ftbquests`, `ae2`, `extendedae`, `ae2cs`, `ae2lt`, `omnisequence`, `neoecoae`, `useless_mod`, `useless_stretcher`, `justdirethings`, `refinedstorage`, `mekanism`, `thermal`, `powah`, `gtceu`, `modern_industrialization`, `immersiveengineering`, `functionalstorage`, `astralsorcery`, `industrialforegoing`, `enderio`, `pipez`, `extendedcrafting`, `create`, `oritech`, `pneumaticcraft`, `extremereactors`, `fluxnetworks`, `ars_nouveau`, `irons_spellbooks`, `botania`, `sophisticatedstorage`, `sophisticatedbackpacks`, `productivebees`, `modularmachinery`, `draconicevolution`, `curios`, `jei`). Any unlisted mod automatically falls back to the 5-layer universal inspector (`mcmcp machine inspect`).
    - Only call mod-specific commands when that integration shows `enabled: true` in `mcmcp status` (or verify with `mcmcp tools --names-only`).
    - On `dedicated_server`, screenshot and client UI commands are unavailable; world, block, machine, player, inventory, and server-side mod tools still work.
 3. **Handle dynamic restarts gracefully**
@@ -32,9 +32,14 @@ Always verify instance availability before running stateful gameplay or UI actio
 
 ## 2. Core Command Quick Reference
 
-### World, Blocks & Player State
+### World, Dimensions, Biome/Structure Location, Blocks & Player State
 ```bash
 mcmcp world info
+mcmcp world dimensions [--filter nether]
+mcmcp world locate-biome cherry_grove [-d minecraft:overworld] [--radius 6400]
+mcmcp world locate-biome --list
+mcmcp world locate-structure "#minecraft:village" [-d minecraft:overworld] [--radius-chunks 100] [--skip-explored]
+mcmcp world locate-structure --list
 mcmcp player info --raycast 8
 mcmcp player entities --radius 32 --filter zombie
 mcmcp block info                      # crosshair block (state, tags, NBT, capabilities)
@@ -50,18 +55,34 @@ mcmcp item info --id minecraft:diamond_pickaxe
 mcmcp item search "processor" --mod ae2 --limit 20
 ```
 
-### Gameplay Controls & Commands
+### Gameplay Controls, UI Opening & Commands
 ```bash
 mcmcp player look -x 10.5 -y 65 -z -4.5
+mcmcp player look --delta-yaw 90 --delta-pitch -15     # relative camera rotation
+mcmcp player look --entity-id 42                       # aim at an entity
 mcmcp player move --forward --sprint --ticks 20
 mcmcp player hotbar 0
-mcmcp player interact-block 10 64 -5 --face north
-mcmcp player interact-entity 42 --hand main
-mcmcp player use --hand main
-mcmcp player attack
+mcmcp player interact-block 10 64 -5 --face north [--button right|left] [--sneak] [--hold-ticks 1]
+mcmcp player click-block [-x 10 -y 64 -z -5] --button left --sneak   # crosshair or coords, with/without Shift
+mcmcp player interact-entity 42 --hand main [--sneak]
+mcmcp player use --hand main --button right [--sneak] [--target air|block|entity] [-x -y -z] [--entity-id ID] [--hold-ticks 20]
+mcmcp player attack [--entity-id 42 | -x 10 -y 64 -z -5] [--sneak]
 mcmcp player drop --all
+mcmcp ui open --type inventory                         # open inventory / pause / block / entity / item UI
+mcmcp ui open --type block -x 10 -y 64 -z -5 [--sneak]
+mcmcp ui open --type item --hand main
 mcmcp cmd run "time set day"
+mcmcp cmd run "gamerule keepInventory true" --dimension minecraft:the_nether --as-console
 mcmcp cmd chat "Hello from mcmcp"
+```
+
+### Universal Mod Configs (List / Read / Form Schema / Edit & Save)
+```bash
+mcmcp config list [--mod MOD_ID] [--query STR] [--scope all|common|client|server|startup|config|serverconfig|defaultconfigs] [--format toml|json|properties]
+mcmcp config get [FILE] [--mod MOD_ID --type common] [--raw]
+mcmcp config form [FILE] [--mod MOD_ID --type common] [--section STR] [--query STR]
+mcmcp config set [FILE] --path general.maxSpeed --value 64 [--backup] [--dry-run]
+mcmcp config set mcmcp.json --updates '{"allowActions": true}'
 ```
 
 ### Screenshots & Live GUI
@@ -86,17 +107,40 @@ mcmcp machine mek                     # Mekanism
 mcmcp machine thermal                 # Thermal Series / CoFH
 mcmcp machine powah                   # Powah!
 mcmcp machine gtceu                   # GregTech CEu Modern
-mcmcp machine mi                      # Modern Industrialization (ATM10)
-mcmcp machine if                      # Industrial Foregoing (ATM10)
+mcmcp machine mi                      # Modern Industrialization singleblock/multiblock/nuclear
+mcmcp machine mi-scan --radius 16     # Modern Industrialization nearby machine status scan
+mcmcp machine ie                      # Immersive Engineering (沉浸工艺) multiblocks, capacitors, relays
+mcmcp machine ie-wires                # Immersive Engineering GlobalWireNetwork
+mcmcp machine fs                      # Functional Storage Drawers & Controllers
+mcmcp machine fs-controller --query iron  # Functional Storage Controller network inventory
+mcmcp machine astral                  # Astral Sorcery (星辉魔法) Altars, Lightwells, Crystals, Gateways
+mcmcp machine astral-progress         # Astral Sorcery player research, constellations & perks
+mcmcp machine if                      # Industrial Foregoing (工业先锋) machines, addons, lasers
+mcmcp machine if-mycelial             # Industrial Foregoing Mycelial Generator network
+mcmcp useless machine                 # Useless Mod (无用之物) machines
+mcmcp useless wand-inspect            # Useless Mod 造化杖 (EndlessBeafItem) carried wand state & 33 modes
+mcmcp useless wand-config --mode time_acceleration --enabled
+mcmcp useless wand-action use_on_block -x 10 -y 64 -z -5 --sneak
+mcmcp stretcher machine               # Useless Stretcher (无用担架) Omniversal Myriad / Doll Display
+mcmcp stretcher staff-inspect         # Useless Stretcher extended WondrousStaffItem & range fields
+mcmcp stretcher staff-config --speed 64 --mode permanent --fluid-collect
+mcmcp stretcher staff-action accelerate_block -x 10 -y 64 -z -5 --speed 128
 mcmcp machine enderio                 # Ender IO machines & conduit bundles
-mcmcp machine pipez                   # Pipez pipes, upgrades & filters
+mcmcp machine pipez                   # Pipez pipes, upgrades, transfer rates, filters & endpoints
+mcmcp machine pipez-network           # Pipez contiguous pipe network scan (extractors & endpoints)
+mcmcp machine extcraft                # Extended Crafting (3x3-9x9, Auto, Combination, Compressor, Ender/Flux)
 mcmcp machine create                  # Create / 机械动力 kinetics, tanks & boilers
 mcmcp machine oritech                 # Oritech / 奥瑞科技 machines, addons & accelerators
 mcmcp machine pnc                     # PneumaticCraft pressure, heat & upgrades
 mcmcp machine reactor                 # Extreme Reactors / Bigger Reactors
 mcmcp machine flux                    # Flux Networks wireless power & stats
-mcmcp machine ars                     # Ars Nouveau source jars, relays & apparatus
+mcmcp machine ars                     # Ars Nouveau / 新生魔艺 source jars, relays, apparatus, rituals & turrets
+mcmcp machine ars-magic               # Ars Nouveau / 新生魔艺 player mana, spellbook & glyphs
+mcmcp machine irons                   # Iron's Spells 'n Spellbooks / 铁魔法 cauldron, scroll forge, inscription, anvil
+mcmcp machine irons-magic             # Iron's Spells 'n Spellbooks / 铁魔法 player mana, attributes, cooldowns & spellbook
 mcmcp machine botania                 # Botania / 植物魔法 mana pools, spreaders, flowers & altars
+mcmcp machine sophstorage             # Sophisticated Storage / 精妙存储 chests, barrels, shulkers, controllers & upgrades
+mcmcp machine sbp                     # Sophisticated Backpacks / 精妙背包 equipped/carried/placed backpacks & upgrades
 mcmcp machine bees                    # Productive Bees hives, occupants, upgrades & centrifuges
 mcmcp machine mm                      # Modular Machinery / 模块化机械 & Custom Machinery
 mcmcp machine de                      # Draconic Evolution / 龙研 Energy Core, Reactor & Fusion
