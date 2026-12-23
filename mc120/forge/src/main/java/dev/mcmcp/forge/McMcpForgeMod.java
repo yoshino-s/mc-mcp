@@ -32,7 +32,7 @@ public final class McMcpForgeMod {
                 return ModList.get()
                         .getModContainerById("mcmcp")
                         .map(c -> c.getModInfo().getVersion().toString())
-                        .orElse("1.0.0");
+                        .orElse("1.2.0");
             }
 
             @Override

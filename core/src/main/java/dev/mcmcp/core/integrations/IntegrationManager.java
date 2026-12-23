@@ -3,6 +3,9 @@ package dev.mcmcp.core.integrations;
 import dev.mcmcp.core.bridge.GameBridge;
 import dev.mcmcp.core.config.McpBridgeConfig;
 import dev.mcmcp.core.mcp.McpToolRegistry;
+import dev.mcmcp.core.profiler.CarpetIntegration;
+import dev.mcmcp.core.profiler.ObservableIntegration;
+import dev.mcmcp.core.profiler.SparkIntegration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -56,6 +59,10 @@ public final class IntegrationManager {
                 new SophisticatedStorageIntegration(),
                 new SophisticatedBackpacksIntegration(),
                 new CuriosIntegration(),
+                new KubeJsIntegration(),
+                new SparkIntegration(),
+                new ObservableIntegration(),
+                new CarpetIntegration(),
                 new JeiIntegration()
         );
     }

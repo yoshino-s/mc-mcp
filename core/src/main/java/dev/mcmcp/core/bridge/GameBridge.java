@@ -2,6 +2,7 @@ package dev.mcmcp.core.bridge;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import dev.mcmcp.core.recipe.RecipeQuery;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -34,6 +35,15 @@ public interface GameBridge {
     boolean hasIntegratedOrDedicatedServer();
 
     // --- Native Object Accessors (for conditional mod integrations) ---
+    default Object getServerObject() { return null; }
+    default void onServerStopping(Runnable listener) {}
+    default int getServerTickCount() { return 0; }
+    default Object getProfilerCommandSource() { return null; }
+
+    /** Immutable capture of an Observable or Carpet key, with no references to the live world. */
+    record ProfilePosition(int x, int y, int z) {}
+    record ProfileTarget(String kind, String name, String dimension, Integer entityId, ProfilePosition position) {}
+    default ProfileTarget describeProfileTarget(Object target, Object dimension, String name) { return null; }
     Object getClientPlayerObject();
     Object getServerPlayerObject();
     Object getClientLevelObject();
@@ -41,6 +51,8 @@ public interface GameBridge {
     Object getCurrentScreenObject();
     Object getCurrentMenuObject();
     Object getBlockEntityObject(int x, int y, int z, boolean preferServer);
+    default String getLoadedBlockEntityClass(int x, int y, int z, boolean server) { return null; }
+    default String getItemClass(String itemId) { return null; }
     Object getBlockPosObject(int x, int y, int z);
     int[] getPlayerBlockCoords();
     int[] getTargetedBlockCoords(double maxDistance);
@@ -76,6 +88,9 @@ public interface GameBridge {
     JsonObject getInventory(boolean includeTooltips, boolean includeContainer) throws Exception;
     JsonObject getItemInfo(String slot, String itemId, boolean includeTooltips, boolean includeNbt) throws Exception;
     JsonObject searchItems(String query, String modId, String tag, int limit, int offset) throws Exception;
+    default JsonObject queryRecipes(RecipeQuery query) throws Exception {
+        throw new UnsupportedOperationException("Recipe lookup is unavailable on this bridge.");
+    }
     JsonObject getPlayerInfo(double raycastDistance) throws Exception;
     JsonObject getNearbyEntities(double radius, String typeFilter, int limit) throws Exception;
 

@@ -1,0 +1,29 @@
+modLoader="javafml"
+loaderVersion="[40,)"
+license="MIT"
+issueTrackerURL="https://github.com/yoshino-s/mc-mcp/issues"
+
+[[mods]]
+modId="mcmcp"
+version="${version}"
+displayName="MC MCP Bridge"
+logoFile="assets/mcmcp/icon.png"
+displayURL="https://github.com/yoshino-s/mc-mcp"
+authors="yoshino-s"
+description='''
+Cross-loader, cross-version Model Context Protocol (MCP) HTTP server for Minecraft with screenshots, world/entity/UI inspection & control, 5-layer universal tech telemetry, and 29 zero-dependency conditional mod integrations (AE2 + multi-planner/stall/pattern analysis, ExtendedAE, Crystal Science, Lightning Tech, OmniSequence, NeoECO, Mekanism, GTCEu, Create, FTB Quests, and more).
+'''
+
+[[dependencies.mcmcp]]
+modId="forge"
+mandatory=true
+versionRange="[40,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.mcmcp]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.18.2,1.19)"
+ordering="NONE"
+side="BOTH"

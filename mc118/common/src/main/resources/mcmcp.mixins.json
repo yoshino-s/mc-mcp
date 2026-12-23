@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.mcmcp.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "AbstractContainerMenuAccessor",
+    "MinecraftServerLifecycleMixin"
+  ],
+  "client": [
+    "AbstractContainerScreenAccessor",
+    "MinecraftClientTickMixin",
+    "MouseHandlerAccessor",
+    "ScreenModifierMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

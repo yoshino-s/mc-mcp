@@ -2,16 +2,10 @@ package dev.mcmcp.mc;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.blaze3d.platform.NativeImage;
-import dev.mcmcp.core.bridge.GameBridge;
-import dev.mcmcp.core.util.ReflectUtil;
 import dev.mcmcp.mixin.AbstractContainerMenuAccessor;
 import dev.mcmcp.mixin.MouseHandlerAccessor;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -23,9 +17,6 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.chat.Component;
-import net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -36,7 +27,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -45,8 +35,6 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -162,7 +150,7 @@ final class McClientOps {
             tb.addProperty("y", tbp.getY());
             tb.addProperty("z", tbp.getZ());
             tb.addProperty("face", bhr.getDirection().getName());
-            tb.addProperty("id", BuiltInRegistries.BLOCK.getKey(bs.getBlock()).toString());
+            tb.addProperty("id", shim.getBlockId(bs.getBlock()));
             tb.addProperty("display_name", bs.getBlock().getName().getString());
             out.add("targeted_block", tb);
         } else if (hr instanceof EntityHitResult ehr) {
@@ -173,92 +161,11 @@ final class McClientOps {
         }
     }
 
-    GameBridge.ScreenshotData captureScreenshot(int maxWidth, int maxHeight, String savePath, boolean cropToGui) throws Exception {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getMainRenderTarget() == null) {
-            throw new IllegalStateException("Minecraft RenderTarget is not ready.");
-        }
-        try (NativeImage raw = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
-            int origW = raw.getWidth();
-            int origH = raw.getHeight();
-            NativeImage working = raw;
-            boolean ownsWorking = false;
-
-            if (cropToGui && mc.screen instanceof AbstractContainerScreen<?> cs) {
-                int[] bounds = shim.getContainerScreenBounds(cs);
-                double scaleX = (double) origW / Math.max(1, mc.getWindow().getGuiScaledWidth());
-                double scaleY = (double) origH / Math.max(1, mc.getWindow().getGuiScaledHeight());
-                int pad = 8;
-                int cx = Math.max(0, (int) Math.floor((bounds[0] - pad) * scaleX));
-                int cy = Math.max(0, (int) Math.floor((bounds[1] - pad) * scaleY));
-                int cw = Math.min(origW - cx, (int) Math.ceil((bounds[2] + pad * 2) * scaleX));
-                int ch = Math.min(origH - cy, (int) Math.ceil((bounds[3] + pad * 2) * scaleY));
-                if (cw > 16 && ch > 16) {
-                    working = cropNativeImage(raw, cx, cy, cw, ch);
-                    ownsWorking = true;
-                }
-            }
-
-            NativeImage outImg = working;
-            boolean ownsScaled = false;
-            try {
-                int curW = working.getWidth();
-                int curH = working.getHeight();
-                if (maxWidth > 0 && maxHeight > 0 && (curW > maxWidth || curH > maxHeight)) {
-                    double scale = Math.min((double) maxWidth / curW, (double) maxHeight / curH);
-                    int targetW = Math.max(1, (int) Math.round(curW * scale));
-                    int targetH = Math.max(1, (int) Math.round(curH * scale));
-                    outImg = downscaleNativeImage(working, targetW, targetH);
-                    ownsScaled = true;
-                }
-
-                byte[] pngBytes = outImg.asByteArray();
-                String saved = null;
-                if (savePath != null && !savePath.isBlank()) {
-                    Path p = Path.of(savePath);
-                    if (p.getParent() != null) Files.createDirectories(p.getParent());
-                    Files.write(p, pngBytes);
-                    saved = p.toAbsolutePath().toString();
-                }
-                return new GameBridge.ScreenshotData(pngBytes, outImg.getWidth(), outImg.getHeight(), origW, origH, saved);
-            } finally {
-                if (ownsScaled) outImg.close();
-                if (ownsWorking) working.close();
-            }
-        }
-    }
-
-    private static NativeImage cropNativeImage(NativeImage src, int x0, int y0, int w, int h) {
-        NativeImage dst = new NativeImage(w, h, false);
-        for (int y = 0; y < h; y++) {
-            for (int x = 0; x < w; x++) {
-                dst.setPixelRGBA(x, y, src.getPixelRGBA(x0 + x, y0 + y));
-            }
-        }
-        return dst;
-    }
-
-    private static NativeImage downscaleNativeImage(NativeImage src, int dstW, int dstH) {
-        int srcW = src.getWidth();
-        int srcH = src.getHeight();
-        NativeImage dst = new NativeImage(dstW, dstH, false);
-        double scaleX = (double) srcW / dstW;
-        double scaleY = (double) srcH / dstH;
-        for (int y = 0; y < dstH; y++) {
-            int sy = Math.min(srcH - 1, (int) ((y + 0.5) * scaleY));
-            for (int x = 0; x < dstW; x++) {
-                int sx = Math.min(srcW - 1, (int) ((x + 0.5) * scaleX));
-                dst.setPixelRGBA(x, y, src.getPixelRGBA(sx, sy));
-            }
-        }
-        return dst;
-    }
-
     // --- Client Actions ---
 
     JsonObject sendClientCommand(String cmd) {
         LocalPlayer lp = requireClientPlayer();
-        lp.connection.sendCommand(cmd);
+        shim.sendClientCommand(lp, cmd);
         JsonObject o = new JsonObject();
         o.addProperty("executed", true);
         o.addProperty("sent", true);
@@ -273,7 +180,7 @@ final class McClientOps {
         LocalPlayer lp = Minecraft.getInstance().player;
         if (lp != null && lp.connection != null && lp.connection.levels() != null) {
             for (var key : lp.connection.levels()) {
-                dims.add(key.location().toString());
+                dims.add(shim.getResourceKeyId(key));
             }
         }
         dims.sort(String::compareTo);
@@ -282,7 +189,7 @@ final class McClientOps {
 
     JsonObject sendChat(String message) {
         LocalPlayer lp = requireClientPlayer();
-        lp.connection.sendChat(message);
+        shim.sendClientChat(lp, message);
         JsonObject o = new JsonObject();
         o.addProperty("sent", true);
         o.addProperty("message", message);
@@ -352,7 +259,7 @@ final class McClientOps {
         if (changed) {
             lp.setShiftKeyDown(sneak);
             if (mc.options != null) mc.options.keyShift.setDown(sneak);
-            sendSneakPacket(lp, sneak);
+            shim.sendSneakPacket(lp, sneak);
         }
         try {
             return action.get();
@@ -360,20 +267,8 @@ final class McClientOps {
             if (changed) {
                 lp.setShiftKeyDown(prevShift);
                 if (mc.options != null) mc.options.keyShift.setDown(prevKey);
-                sendSneakPacket(lp, prevShift);
+                shim.sendSneakPacket(lp, prevShift);
             }
-        }
-    }
-
-    private static void sendSneakPacket(LocalPlayer lp, boolean sneaking) {
-        try {
-            if (lp.connection != null) {
-                lp.connection.send(new ServerboundPlayerCommandPacket(
-                        lp,
-                        sneaking ? ServerboundPlayerCommandPacket.Action.PRESS_SHIFT_KEY
-                                : ServerboundPlayerCommandPacket.Action.RELEASE_SHIFT_KEY));
-            }
-        } catch (Throwable ignored) {
         }
     }
 
@@ -405,10 +300,10 @@ final class McClientOps {
 
     JsonObject selectHotbar(int slot) {
         LocalPlayer lp = requireClientPlayer();
-        lp.getInventory().selected = slot;
+        shim.setSelectedHotbarSlot(lp.getInventory(), slot);
         JsonObject o = new JsonObject();
         o.addProperty("selected_slot", slot);
-        o.add("item", bridge.serializeItemStack(lp.getMainHandItem(), lp, lp.level(), false, false));
+        o.add("item", bridge.serializeItemStack(lp.getMainHandItem(), lp, shim.getEntityLevel(lp), false, false));
         return o;
     }
 
@@ -427,8 +322,8 @@ final class McClientOps {
         }
 
         InteractionResult res = withSneakState(lp, sneak, () -> {
-            InteractionResult r = gm.useItemOn(lp, iHand, bhr);
-            if (r.shouldSwing()) lp.swing(iHand);
+            InteractionResult r = shim.useItemOn(gm, lp, mc.level, iHand, bhr);
+            if (shim.interactionShouldSwing(r)) lp.swing(iHand);
             return r;
         });
 
@@ -440,8 +335,8 @@ final class McClientOps {
         o.addProperty("y", pos.getY());
         o.addProperty("z", pos.getZ());
         o.addProperty("face", bhr.getDirection().getName());
-        o.addProperty("result", res.name());
-        o.addProperty("consumes_action", res.consumesAction());
+        o.addProperty("result", shim.interactionResultName(res));
+        o.addProperty("consumes_action", shim.interactionConsumesAction(res));
         if (mc.screen != null) {
             o.addProperty("opened_screen", mc.screen.getClass().getSimpleName());
             o.addProperty("opened_title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
@@ -509,10 +404,10 @@ final class McClientOps {
         InteractionResult res = withSneakState(lp, sneak, () -> {
             EntityHitResult ehr = new EntityHitResult(entity, entity.getBoundingBox().getCenter());
             InteractionResult r = mc.gameMode.interactAt(lp, entity, ehr, iHand);
-            if (!r.consumesAction()) {
+            if (!shim.interactionConsumesAction(r)) {
                 r = mc.gameMode.interact(lp, entity, iHand);
             }
-            if (r.shouldSwing()) lp.swing(iHand);
+            if (shim.interactionShouldSwing(r)) lp.swing(iHand);
             return r;
         });
 
@@ -521,9 +416,9 @@ final class McClientOps {
         o.addProperty("hand", iHand.name());
         o.addProperty("sneak", sneak);
         o.addProperty("entity_id", entityId);
-        o.addProperty("entity_type", BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).toString());
-        o.addProperty("result", res.name());
-        o.addProperty("consumes_action", res.consumesAction());
+        o.addProperty("entity_type", shim.getEntityTypeId(entity.getType()));
+        o.addProperty("result", shim.interactionResultName(res));
+        o.addProperty("consumes_action", shim.interactionConsumesAction(res));
         if (mc.screen != null) {
             o.addProperty("opened_screen", mc.screen.getClass().getSimpleName());
             o.addProperty("opened_title", mc.screen.getTitle() != null ? mc.screen.getTitle().getString() : "");
@@ -586,12 +481,12 @@ final class McClientOps {
         }
 
         InteractionResult res = withSneakState(lp, sneak, () -> {
-            InteractionResult r = mc.gameMode.useItem(lp, iHand);
-            if (r.shouldSwing()) lp.swing(iHand);
+            InteractionResult r = shim.useItem(mc.gameMode, lp, mc.level, iHand);
+            if (shim.interactionShouldSwing(r)) lp.swing(iHand);
             return r;
         });
-        o.addProperty("result", res.name());
-        o.addProperty("consumes_action", res.consumesAction());
+        o.addProperty("result", shim.interactionResultName(res));
+        o.addProperty("consumes_action", shim.interactionConsumesAction(res));
         if (holdTicks > 1) {
             inputHold.setInputs(false, false, false, false, false, sneak, false, false, true, Math.min(holdTicks, 200));
             o.addProperty("hold_ticks", Math.min(holdTicks, 200));
@@ -625,7 +520,7 @@ final class McClientOps {
                 return null;
             });
             o.addProperty("attacked_entity_id", entityId);
-            o.addProperty("entity_type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+            o.addProperty("entity_type", shim.getEntityTypeId(e.getType()));
             return o;
         }
 
@@ -812,7 +707,7 @@ final class McClientOps {
             JsonArray slotsArr = new JsonArray();
             for (int i = 0; i < menu.slots.size(); i++) {
                 Slot s = menu.slots.get(i);
-                JsonObject customFluid = UiFrameworkScanner.extractCustomFluidSlot(s);
+                JsonObject customFluid = UiFrameworkScanner.extractCustomFluidSlot(shim, s);
                 boolean hasFluid = customFluid != null && customFluid.has("amount_mb") && customFluid.get("amount_mb").getAsLong() > 0;
                 String group = customFluid != null ? "fluid_slot" : classifySlot(s);
                 int[] counts = groupStats.computeIfAbsent(group, k -> new int[2]);
@@ -991,7 +886,7 @@ final class McClientOps {
                     itemObj.getAsJsonArray("tooltips").forEach(tooltips::add);
                 }
             } else {
-                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(target.slot());
+                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(shim, target.slot());
                 if (cf != null) {
                     tooltips.add(cf.get("fluid_id").getAsString() + ": " + cf.get("amount_mb").getAsLong()
                             + (cf.has("capacity_mb") ? "/" + cf.get("capacity_mb").getAsLong() : "") + " mB");
@@ -1026,7 +921,7 @@ final class McClientOps {
             if (target.slot().hasItem()) {
                 o.add("item", bridge.serializeItemStack(target.slot().getItem(), mc.player, mc.level, false, false));
             } else {
-                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(target.slot());
+                JsonObject cf = UiFrameworkScanner.extractCustomFluidSlot(shim, target.slot());
                 if (cf != null) o.add("fluid", cf);
             }
         }
@@ -1043,7 +938,7 @@ final class McClientOps {
 
         syncMousePosition(start.x(), start.y());
         screen.mouseMoved(start.x(), start.y());
-        boolean clicked = screen.mouseClicked(start.x(), start.y(), button);
+        boolean clicked = shim.dispatchMouseClicked(screen, start.x(), start.y(), button);
 
         double prevX = start.x();
         double prevY = start.y();
@@ -1053,11 +948,11 @@ final class McClientOps {
             double curX = start.x() + (end.x() - start.x()) * t;
             double curY = start.y() + (end.y() - start.y()) * t;
             syncMousePosition(curX, curY);
-            dragged = screen.mouseDragged(curX, curY, button, curX - prevX, curY - prevY) || dragged;
+            dragged = shim.dispatchMouseDragged(screen, curX, curY, button, curX - prevX, curY - prevY) || dragged;
             prevX = curX;
             prevY = curY;
         }
-        boolean released = screen.mouseReleased(end.x(), end.y(), button);
+        boolean released = shim.dispatchMouseReleased(screen, end.x(), end.y(), button);
 
         JsonObject o = new JsonObject();
         o.addProperty("dragged", true);
@@ -1085,11 +980,11 @@ final class McClientOps {
         boolean handled = UiInputModifiers.withModifiers(shift, ctrl, alt, () -> {
             syncMousePosition(clickX, clickY);
             screen.mouseMoved(clickX, clickY);
-            boolean h = screen.mouseClicked(clickX, clickY, button);
-            screen.mouseReleased(clickX, clickY, button);
+            boolean h = shim.dispatchMouseClicked(screen, clickX, clickY, button);
+            shim.dispatchMouseReleased(screen, clickX, clickY, button);
             if (doubleClick) {
-                h = screen.mouseClicked(clickX, clickY, button) || h;
-                screen.mouseReleased(clickX, clickY, button);
+                h = shim.dispatchMouseClicked(screen, clickX, clickY, button) || h;
+                shim.dispatchMouseReleased(screen, clickX, clickY, button);
             }
             return h;
         });
@@ -1147,8 +1042,8 @@ final class McClientOps {
             double cy = w.y() + w.height() / 2.0;
             syncMousePosition(cx, cy);
             screen.mouseMoved(cx, cy);
-            screen.mouseClicked(cx, cy, 0);
-            screen.mouseReleased(cx, cy, 0);
+            shim.dispatchMouseClicked(screen, cx, cy, 0);
+            shim.dispatchMouseReleased(screen, cx, cy, 0);
             if (w.listener() != null) screen.setFocused(w.listener());
         } else {
             GuiEventListener focused = screen.getFocused();
@@ -1165,28 +1060,28 @@ final class McClientOps {
         }
 
         if (targetBox != null) {
-            targetBox.setFocused(true);
+            shim.setWidgetFocused(targetBox, true);
             screen.setFocused(targetBox);
             if (clearFirst) targetBox.setValue("");
             for (char ch : text.toCharArray()) {
-                if (!targetBox.charTyped(ch, 0)) screen.charTyped(ch, 0);
+                if (!shim.dispatchCharTyped(targetBox, ch, 0)) shim.dispatchCharTyped(screen, ch, 0);
             }
         } else {
             if (clearFirst) {
                 UiInputModifiers.withModifiers(false, true, false, () -> {
-                    screen.keyPressed(65, 0, 2);
+                    shim.dispatchKeyPressed(screen, 65, 0, 2);
                     return null;
                 });
-                screen.keyPressed(259, 0, 0);
+                shim.dispatchKeyPressed(screen, 259, 0, 0);
             }
             for (char ch : text.toCharArray()) {
-                screen.charTyped(ch, 0);
+                shim.dispatchCharTyped(screen, ch, 0);
             }
         }
 
         if (submit) {
-            screen.keyPressed(257, 0, 0);
-            screen.keyReleased(257, 0, 0);
+            shim.dispatchKeyPressed(screen, 257, 0, 0);
+            shim.dispatchKeyReleased(screen, 257, 0, 0);
         }
 
         JsonObject o = new JsonObject();
@@ -1201,8 +1096,8 @@ final class McClientOps {
         boolean ctrl = (mods & 2) != 0;
         boolean alt = (mods & 4) != 0;
         boolean pressed = UiInputModifiers.withModifiers(shift, ctrl, alt, () -> {
-            boolean p = screen.keyPressed(code, 0, mods);
-            screen.keyReleased(code, 0, mods);
+            boolean p = shim.dispatchKeyPressed(screen, code, 0, mods);
+            shim.dispatchKeyReleased(screen, code, 0, mods);
             return p;
         });
         JsonObject o = new JsonObject();

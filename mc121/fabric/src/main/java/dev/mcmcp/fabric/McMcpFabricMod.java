@@ -30,7 +30,7 @@ public final class McMcpFabricMod implements ModInitializer {
                 return FabricLoader.getInstance()
                         .getModContainer("mcmcp")
                         .map(c -> c.getMetadata().getVersion().getFriendlyString())
-                        .orElse("1.0.0");
+                        .orElse("1.2.0");
             }
 
             @Override

@@ -144,11 +144,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: MC 1.21.11 (Fabric + NeoForge)
+            project: mc12111
+            loaders: "fabric neoforge"
+          - name: MC 1.21.8 (Fabric + NeoForge)
+            project: mc1218
+            loaders: "fabric neoforge"
+          - name: MC 1.21.4 (Fabric + NeoForge)
+            project: mc1214
+            loaders: "fabric neoforge"
           - name: MC 1.21.1 (Fabric + NeoForge)
             project: mc121
             loaders: "fabric neoforge"
+          - name: MC 1.20.4 (Fabric + Forge + NeoForge)
+            project: mc1204
+            loaders: "fabric forge neoforge"
           - name: MC 1.20.1 (Fabric + Forge)
             project: mc120
+            loaders: "fabric forge"
+          - name: MC 1.19.2 (Fabric + Forge)
+            project: mc119
+            loaders: "fabric forge"
+          - name: MC 1.18.2 (Fabric + Forge)
+            project: mc118
             loaders: "fabric forge"
     steps:
       - uses: actions/checkout@v7
@@ -286,8 +304,7 @@ jobs:
       - name: Assemble release assets & checksums
         run: |
           mkdir -p release-files
-          cp release-artifacts/jars-mc121/*.jar release-files/
-          cp release-artifacts/jars-mc120/*.jar release-files/
+          cp release-artifacts/jars-*/*.jar release-files/
           cp release-artifacts/cli-dist/* release-files/
           cp release-artifacts/skills-dist/* release-files/
           (cd release-files && sha256sum * > SHA256SUMS.txt)
@@ -305,10 +322,16 @@ jobs:
             ## MC MCP Bridge `${{ needs.prepare.outputs.tag }}` (${{ needs.prepare.outputs.channel }})
 
             ### Mod JARs (Client & Dedicated Server, Zero Hard Mod Dependencies)
-            - **MC 1.21.x (NeoForge)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.21.1-neoforge.jar`
-            - **MC 1.21.x (Fabric / Quilt)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.21.1-fabric.jar`
-            - **MC 1.20.x (Forge)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.20.1-forge.jar`
-            - **MC 1.20.x (Fabric / Quilt)**: `mc-mcp-bridge-${{ needs.prepare.outputs.version }}-1.20.1-fabric.jar`
+            | Minecraft | Loaders | JARs |
+            |---|---|---|
+            | **1.21.11** | NeoForge, Fabric / Quilt | `...-1.21.11-neoforge.jar`, `...-1.21.11-fabric.jar` |
+            | **1.21.6 – 1.21.8** | NeoForge, Fabric / Quilt | `...-1.21.8-neoforge.jar`, `...-1.21.8-fabric.jar` |
+            | **1.21.2 – 1.21.4** | NeoForge, Fabric / Quilt | `...-1.21.4-neoforge.jar`, `...-1.21.4-fabric.jar` |
+            | **1.21 – 1.21.1** | NeoForge, Fabric / Quilt | `...-1.21.1-neoforge.jar`, `...-1.21.1-fabric.jar` |
+            | **1.20.3 – 1.20.4** | NeoForge, Forge, Fabric / Quilt | `...-1.20.4-neoforge.jar`, `...-1.20.4-forge.jar`, `...-1.20.4-fabric.jar` |
+            | **1.20 – 1.20.1** | Forge, Fabric / Quilt | `...-1.20.1-forge.jar`, `...-1.20.1-fabric.jar` |
+            | **1.19.2** | Forge, Fabric / Quilt | `...-1.19.2-forge.jar`, `...-1.19.2-fabric.jar` |
+            | **1.18.2** | Forge, Fabric / Quilt | `...-1.18.2-forge.jar`, `...-1.18.2-fabric.jar` |
 
             ### CLI & Agent Skills
             - **Python CLI**: `uv tool install mcmcp-cli` or `pip install mcmcp-cli` (for pre-releases: `pip install --pre mcmcp-cli`)
@@ -359,159 +382,286 @@ jobs:
           packages-dir: dist/
 
   publish-modrinth:
-    name: Publish Mods to Modrinth
+    name: Publish ${{ matrix.label }} to Modrinth
     needs: [prepare, build-mods, github-release]
     if: >-
       (github.event_name == 'push' && vars.MODRINTH_PROJECT_ID != '') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish_modrinth == true)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - project: mc12111
+            mc_ver: "1.21.11"
+            loader_slug: fabric
+            label: "1.21.11 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.11"
+          - project: mc12111
+            mc_ver: "1.21.11"
+            loader_slug: neoforge
+            label: "1.21.11 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.11"
+          - project: mc1218
+            mc_ver: "1.21.8"
+            loader_slug: fabric
+            label: "1.21.8 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.6\n1.21.7\n1.21.8"
+          - project: mc1218
+            mc_ver: "1.21.8"
+            loader_slug: neoforge
+            label: "1.21.8 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.6\n1.21.7\n1.21.8"
+          - project: mc1214
+            mc_ver: "1.21.4"
+            loader_slug: fabric
+            label: "1.21.4 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.2\n1.21.3\n1.21.4"
+          - project: mc1214
+            mc_ver: "1.21.4"
+            loader_slug: neoforge
+            label: "1.21.4 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.2\n1.21.3\n1.21.4"
+          - project: mc121
+            mc_ver: "1.21.1"
+            loader_slug: fabric
+            label: "1.21.1 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21\n1.21.1"
+          - project: mc121
+            mc_ver: "1.21.1"
+            loader_slug: neoforge
+            label: "1.21.1 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21\n1.21.1"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: fabric
+            label: "1.20.4 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.20.3\n1.20.4"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: neoforge
+            label: "1.20.4 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.20.3\n1.20.4"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: forge
+            label: "1.20.4 Forge"
+            loaders: "forge"
+            game_versions: "1.20.3\n1.20.4"
+          - project: mc120
+            mc_ver: "1.20.1"
+            loader_slug: fabric
+            label: "1.20.1 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.20\n1.20.1"
+          - project: mc120
+            mc_ver: "1.20.1"
+            loader_slug: forge
+            label: "1.20.1 Forge"
+            loaders: "forge"
+            game_versions: "1.20\n1.20.1"
+          - project: mc119
+            mc_ver: "1.19.2"
+            loader_slug: fabric
+            label: "1.19.2 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.19.2"
+          - project: mc119
+            mc_ver: "1.19.2"
+            loader_slug: forge
+            label: "1.19.2 Forge"
+            loaders: "forge"
+            game_versions: "1.19.2"
+          - project: mc118
+            mc_ver: "1.18.2"
+            loader_slug: fabric
+            label: "1.18.2 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.18.2"
+          - project: mc118
+            mc_ver: "1.18.2"
+            loader_slug: forge
+            label: "1.18.2 Forge"
+            loaders: "forge"
+            game_versions: "1.18.2"
     steps:
       - name: Download mod JARs
         uses: actions/download-artifact@v8
         with:
+          name: jars-${{ matrix.project }}
           path: jars
 
-      - name: Publish MC 1.21.1 Fabric/Quilt to Modrinth
+      - name: Publish MC ${{ matrix.label }} to Modrinth
         uses: Kir-Antipov/mc-publish@v3.3
         with:
           modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-fabric.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 Fabric/Quilt)"
-          version: "${{ needs.prepare.outputs.version }}+1.21.1-fabric"
+          files: jars/mc-mcp-bridge-*-${{ matrix.mc_ver }}-${{ matrix.loader_slug }}.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (${{ matrix.label }})"
+          version: "${{ needs.prepare.outputs.version }}+${{ matrix.mc_ver }}-${{ matrix.loader_slug }}"
           version-type: ${{ needs.prepare.outputs.release_type }}
           changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: |
-            fabric
-            quilt
-          game-versions: |
-            1.21
-            1.21.1
-
-      - name: Publish MC 1.21.1 NeoForge to Modrinth
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-neoforge.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 NeoForge)"
-          version: "${{ needs.prepare.outputs.version }}+1.21.1-neoforge"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: neoforge
-          game-versions: |
-            1.21
-            1.21.1
-
-      - name: Publish MC 1.20.1 Fabric/Quilt to Modrinth
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-fabric.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Fabric/Quilt)"
-          version: "${{ needs.prepare.outputs.version }}+1.20.1-fabric"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: |
-            fabric
-            quilt
-          game-versions: |
-            1.20
-            1.20.1
-
-      - name: Publish MC 1.20.1 Forge to Modrinth
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
-          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
-          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-forge.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Forge)"
-          version: "${{ needs.prepare.outputs.version }}+1.20.1-forge"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: forge
-          game-versions: |
-            1.20
-            1.20.1
+          loaders: ${{ matrix.loaders }}
+          game-versions: ${{ matrix.game_versions }}
 
   publish-curseforge:
-    name: Publish Mods to CurseForge
+    name: Publish ${{ matrix.label }} to CurseForge
     needs: [prepare, build-mods, github-release]
     if: >-
       (github.event_name == 'push' && vars.CURSEFORGE_PROJECT_ID != '') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish_curseforge == true)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - project: mc12111
+            mc_ver: "1.21.11"
+            loader_slug: fabric
+            label: "1.21.11 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.11"
+            java: "Java 21"
+          - project: mc12111
+            mc_ver: "1.21.11"
+            loader_slug: neoforge
+            label: "1.21.11 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.11"
+            java: "Java 21"
+          - project: mc1218
+            mc_ver: "1.21.8"
+            loader_slug: fabric
+            label: "1.21.8 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.6\n1.21.7\n1.21.8"
+            java: "Java 21"
+          - project: mc1218
+            mc_ver: "1.21.8"
+            loader_slug: neoforge
+            label: "1.21.8 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.6\n1.21.7\n1.21.8"
+            java: "Java 21"
+          - project: mc1214
+            mc_ver: "1.21.4"
+            loader_slug: fabric
+            label: "1.21.4 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21.2\n1.21.3\n1.21.4"
+            java: "Java 21"
+          - project: mc1214
+            mc_ver: "1.21.4"
+            loader_slug: neoforge
+            label: "1.21.4 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21.2\n1.21.3\n1.21.4"
+            java: "Java 21"
+          - project: mc121
+            mc_ver: "1.21.1"
+            loader_slug: fabric
+            label: "1.21.1 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.21\n1.21.1"
+            java: "Java 21"
+          - project: mc121
+            mc_ver: "1.21.1"
+            loader_slug: neoforge
+            label: "1.21.1 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.21\n1.21.1"
+            java: "Java 21"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: fabric
+            label: "1.20.4 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.20.3\n1.20.4"
+            java: "Java 17"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: neoforge
+            label: "1.20.4 NeoForge"
+            loaders: "neoforge"
+            game_versions: "1.20.3\n1.20.4"
+            java: "Java 17"
+          - project: mc1204
+            mc_ver: "1.20.4"
+            loader_slug: forge
+            label: "1.20.4 Forge"
+            loaders: "forge"
+            game_versions: "1.20.3\n1.20.4"
+            java: "Java 17"
+          - project: mc120
+            mc_ver: "1.20.1"
+            loader_slug: fabric
+            label: "1.20.1 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.20\n1.20.1"
+            java: "Java 17"
+          - project: mc120
+            mc_ver: "1.20.1"
+            loader_slug: forge
+            label: "1.20.1 Forge"
+            loaders: "forge"
+            game_versions: "1.20\n1.20.1"
+            java: "Java 17"
+          - project: mc119
+            mc_ver: "1.19.2"
+            loader_slug: fabric
+            label: "1.19.2 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.19.2"
+            java: "Java 17"
+          - project: mc119
+            mc_ver: "1.19.2"
+            loader_slug: forge
+            label: "1.19.2 Forge"
+            loaders: "forge"
+            game_versions: "1.19.2"
+            java: "Java 17"
+          - project: mc118
+            mc_ver: "1.18.2"
+            loader_slug: fabric
+            label: "1.18.2 Fabric/Quilt"
+            loaders: "fabric\nquilt"
+            game_versions: "1.18.2"
+            java: "Java 17"
+          - project: mc118
+            mc_ver: "1.18.2"
+            loader_slug: forge
+            label: "1.18.2 Forge"
+            loaders: "forge"
+            game_versions: "1.18.2"
+            java: "Java 17"
     steps:
       - name: Download mod JARs
         uses: actions/download-artifact@v8
         with:
+          name: jars-${{ matrix.project }}
           path: jars
 
-      - name: Publish MC 1.21.1 Fabric/Quilt to CurseForge
+      - name: Publish MC ${{ matrix.label }} to CurseForge
         uses: Kir-Antipov/mc-publish@v3.3
         with:
           curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
           curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-fabric.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 Fabric/Quilt)"
+          files: jars/mc-mcp-bridge-*-${{ matrix.mc_ver }}-${{ matrix.loader_slug }}.jar
+          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (${{ matrix.label }})"
           version-type: ${{ needs.prepare.outputs.release_type }}
           changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: |
-            fabric
-            quilt
-          game-versions: |
-            1.21
-            1.21.1
-          java: |
-            Java 21
-
-      - name: Publish MC 1.21.1 NeoForge to CurseForge
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
-          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-          files: jars/jars-mc121/mc-mcp-bridge-*-1.21.1-neoforge.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.21.1 NeoForge)"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: neoforge
-          game-versions: |
-            1.21
-            1.21.1
-          java: |
-            Java 21
-
-      - name: Publish MC 1.20.1 Fabric/Quilt to CurseForge
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
-          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-fabric.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Fabric/Quilt)"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: |
-            fabric
-            quilt
-          game-versions: |
-            1.20
-            1.20.1
-          java: |
-            Java 17
-
-      - name: Publish MC 1.20.1 Forge to CurseForge
-        uses: Kir-Antipov/mc-publish@v3.3
-        with:
-          curseforge-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
-          curseforge-token: ${{ secrets.CURSEFORGE_TOKEN }}
-          files: jars/jars-mc120/mc-mcp-bridge-*-1.20.1-forge.jar
-          name: "MC MCP Bridge ${{ needs.prepare.outputs.version }} (1.20.1 Forge)"
-          version-type: ${{ needs.prepare.outputs.release_type }}
-          changelog: "Release ${{ needs.prepare.outputs.tag }} — see full changelog at https://github.com/${{ github.repository }}/releases/tag/${{ needs.prepare.outputs.tag }}"
-          loaders: forge
-          game-versions: |
-            1.20
-            1.20.1
-          java: |
-            Java 17
+          loaders: ${{ matrix.loaders }}
+          game-versions: ${{ matrix.game_versions }}
+          java: ${{ matrix.java }}

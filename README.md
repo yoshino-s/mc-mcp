@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/yoshino-s/mc-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/yoshino-s/mc-mcp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yoshino-s/mc-mcp?include_prereleases)](https://github.com/yoshino-s/mc-mcp/releases)
+[![CurseForge](https://img.shields.io/badge/CurseForge-mc--mcp-F16436?logo=curseforge&logoColor=white)](https://www.curseforge.com/minecraft/mc-mods/mc-mcp)
 [![Modrinth](https://img.shields.io/badge/Modrinth-mc--mcp-1BD96A?logo=modrinth&logoColor=white)](https://modrinth.com/mod/mc-mcp)
 [![PyPI](https://img.shields.io/badge/PyPI-mcmcp--cli-3775A9?logo=pypi&logoColor=white)](https://pypi.org/project/mcmcp-cli/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -18,9 +19,9 @@ Designed for AI coding agents (Claude Code, Codex, OpenCode, Cursor, etc.) and p
 
 ## Highlights
 
-- **Cross-Version & Cross-Loader**: Single codebase shipping 4 release JARs covering **MC 1.21.x** (Fabric / Quilt / NeoForge) and **MC 1.20.x** (Fabric / Quilt / Forge).
+- **Cross-Version & Cross-Loader**: Single codebase shipping **17 release JARs across 8 Minecraft version tracks** — **1.18.2**, **1.19.2**, **1.20 / 1.20.1**, **1.20.3 / 1.20.4**, **1.21 / 1.21.1**, **1.21.2 – 1.21.4**, **1.21.6 – 1.21.8**, and **1.21.11** (Fabric / Quilt, Forge, and NeoForge).
 - **Client & Dedicated Server Safe**: Client-only classes (`Minecraft`, `Screen`, `NativeImage`) are strictly isolated so the exact same JAR runs on both clients and dedicated servers.
-- **Zero Hard Mod Dependencies**: **38 optional reflection-based deep mod integrations (72 tools)** dynamically activate only when each target mod is present; **any unlisted mod** automatically falls back to a **5-layer universal telemetry engine** (6-face capabilities, Energy/Fluid/Chemical/Item handlers, safe reflected getters, structured NBT summary, and deep-tool hints).
+- **Zero Hard Mod Dependencies**: **42 optional reflection-based deep mod integrations (80 tools)** dynamically activate only when each target mod is present; **any unlisted mod** automatically falls back to a **5-layer universal telemetry engine** (6-face capabilities, Energy/Fluid/Chemical/Item handlers, safe reflected getters, structured NBT summary, and deep-tool hints).
 - **Universal Mod Config Management**: List, inspect, view as structured form schemas (sections, types, defaults, min/max ranges, enums, comments, restart hints), validate, edit, and save live NeoForge/Forge `ModConfig`s and disk config files (`TOML`, `JSON/JSON5`, `properties/cfg/ini`) while preserving comments (`mc_config_list`, `mc_config_get`, `mc_config_form`, `mc_config_set`).
 - **Full Player & World Interaction Control**: Smooth movement, absolute/relative/entity/coordinate camera aiming, opening/closing UIs (`inventory`, `pause`, `block`, `entity`, `item`), left/right clicking machines/blocks (with or without Shift/sneak, crosshair or coords, single-click or hold), and left/right using items against air, blocks, or entities (`mc_player_move`, `mc_player_look`, `mc_click_block`, `mc_interact_block`, `mc_interact_entity`, `mc_use_item`, `mc_attack`, `mc_ui_open`, `mc_ui_close`).
 - **World Exploration & Server Command Execution**: List all loaded/registered dimensions (`mc_list_dimensions`), locate biomes and structures by ID, `#tag`, or fuzzy substring across any dimension (`mc_locate_biome`, `mc_locate_structure`), and execute slash commands with server output capture, return status, and dimension/coordinate/console context (`mc_execute_command`).
@@ -33,12 +34,18 @@ Designed for AI coding agents (Claude Code, Codex, OpenCode, Cursor, etc.) and p
 
 ## Compatibility Matrix
 
-| Release JAR | Minecraft | Mod Loaders | Java | Hard Dependencies |
+| Minecraft | Mod Loaders | Release JARs | Java | Hard Dependencies |
 |---|---|---|---|---|
-| `mc-mcp-bridge-<ver>-1.21.1-neoforge.jar` | `1.21.x` (`>=1.21 <1.22`) | NeoForge | Java 21+ | NeoForge `>=21.0` |
-| `mc-mcp-bridge-<ver>-1.21.1-fabric.jar` | `1.21.x` (`>=1.21 <1.22`) | Fabric / Quilt | Java 21+ | `fabricloader` only (no Fabric API required) |
-| `mc-mcp-bridge-<ver>-1.20.1-forge.jar` | `1.20.x` (`>=1.20 <1.21`) | Forge | Java 17+ | Forge `>=46` |
-| `mc-mcp-bridge-<ver>-1.20.1-fabric.jar` | `1.20.x` (`>=1.20 <1.21`) | Fabric / Quilt | Java 17+ | `fabricloader` only (no Fabric API required) |
+| **1.21.11** (`[1.21.11,1.22)`) | NeoForge, Fabric / Quilt | `...-1.21.11-neoforge.jar`, `...-1.21.11-fabric.jar` | Java 21+ | NeoForge `>=21.11` / `fabricloader` only |
+| **1.21.6 – 1.21.8** (`[1.21.6,1.21.9)`) | NeoForge, Fabric / Quilt | `...-1.21.8-neoforge.jar`, `...-1.21.8-fabric.jar` | Java 21+ | NeoForge `>=21.6` / `fabricloader` only |
+| **1.21.2 – 1.21.4** (`[1.21.2,1.21.5)`) | NeoForge, Fabric / Quilt | `...-1.21.4-neoforge.jar`, `...-1.21.4-fabric.jar` | Java 21+ | NeoForge `>=21.2` / `fabricloader` only |
+| **1.21 – 1.21.1** (`[1.21,1.21.2)`) | NeoForge, Fabric / Quilt | `...-1.21.1-neoforge.jar`, `...-1.21.1-fabric.jar` | Java 21+ | NeoForge `>=21.0` / `fabricloader` only |
+| **1.20.3 – 1.20.4** (`[1.20.3,1.20.5)`) | NeoForge, Forge, Fabric / Quilt | `...-1.20.4-neoforge.jar`, `...-1.20.4-forge.jar`, `...-1.20.4-fabric.jar` | Java 17+ | NeoForge `>=20.4` / Forge `>=49` / `fabricloader` only |
+| **1.20 – 1.20.1** (`[1.20,1.20.2)`) | Forge, Fabric / Quilt | `...-1.20.1-forge.jar`, `...-1.20.1-fabric.jar` | Java 17+ | Forge `>=46` / `fabricloader` only |
+| **1.19.2** (`[1.19.2,1.19.3)`) | Forge, Fabric / Quilt | `...-1.19.2-forge.jar`, `...-1.19.2-fabric.jar` | Java 17+ | Forge `>=43` / `fabricloader` only |
+| **1.18.2** (`[1.18.2,1.19)`) | Forge, Fabric / Quilt | `...-1.18.2-forge.jar`, `...-1.18.2-fabric.jar` | Java 17+ | Forge `>=40` / `fabricloader` only |
+
+> All Fabric builds require **only `fabricloader`** (no Fabric API dependency) and also work on Quilt. All JARs are safe on both **Client** and **Dedicated Server**.
 
 ---
 
@@ -46,7 +53,7 @@ Designed for AI coding agents (Claude Code, Codex, OpenCode, Cursor, etc.) and p
 
 ### 1. Install the Minecraft Mod
 
-Download the matching JAR for your Minecraft version and loader from **[GitHub Releases](https://github.com/yoshino-s/mc-mcp/releases)** (or Modrinth / CurseForge once published), then place it into your instance's `mods/` directory:
+Download the JAR that matches your Minecraft version and mod loader from **[CurseForge](https://www.curseforge.com/minecraft/mc-mods/mc-mcp)**, **[Modrinth](https://modrinth.com/mod/mc-mcp)** or **[GitHub Releases](https://github.com/yoshino-s/mc-mcp/releases)**. Place it in your instance's `mods/` directory.
 
 - **Client**: `<minecraft-instance>/mods/mc-mcp-bridge-*.jar`
 - **Dedicated Server**: `<server-root>/mods/mc-mcp-bridge-*.jar`
@@ -196,6 +203,104 @@ mcmcp cmd run "time set day"
 mcmcp cmd run "gamerule keepInventory true" --dimension minecraft:the_nether --as-console
 ```
 
+### Recipe Search & Details
+
+Use `recipe types` to discover the current world's recipe types and counts. Search for products with `--output` or uses for an ingredient with `--input`. Pass a recipe ID from the results to `recipe get`.
+
+```bash
+mcmcp recipe types
+mcmcp recipe types --mod gtceu --query macerator
+mcmcp recipe search iron --limit 10 --offset 10
+mcmcp recipe search --output minecraft:iron_ingot --type minecraft:smelting
+mcmcp recipe search --input '#minecraft:planks' --output minecraft:stick --details
+mcmcp recipe search --input minecraft:water --type gtceu:electrolyzer --output gtceu:hydrogen
+mcmcp recipe get minecraft:stick
+```
+
+Omit filters to browse all loaded recipes, 20 per page by default (maximum 100). Filters combine. A namespaced input or output ID matches exactly, and a bare keyword matches a substring. `--mod` filters the recipe ID namespace, which can differ from the product's namespace.
+
+By default, `--source manager` reads Minecraft's recipe manager, including vanilla, data pack and mod recipes. The bridge prefers the integrated or dedicated server. Remote clients can only see synchronized recipes. On Minecraft 1.21.2 and later, use the server bridge or a single-player world for the full recipe manager.
+
+Search results summarize distinct input and output IDs. Use `recipe get` or `--details` for slots, quantities and the recipe's serialized `data` when available. Machine recipes can store fluid amounts, processing time, power and chances in `data`. Custom or dynamic recipes may omit inputs or outputs, so try the recipe ID or type if ingredient searches miss them. For large packs, narrow the first search with `--type` or `--mod`.
+
+For viewer-only machines, brewing and fuel, use `--source jei` on a client with an active JEI 19 runtime. JEI category IDs serve as recipe types. Use the same source and the exact ID from search when requesting details. Generated IDs can change after reload. JEI lists ingredient alternatives by role, so use the manager for tag names and crafting layouts.
+
+```bash
+mcmcp recipe types --source jei --query brewing
+mcmcp recipe search --source jei --input minecraft:coal
+mcmcp recipe get --source jei "$RECIPE_ID"
+```
+
+### Java Diagnostics
+
+Use `java runtime` to identify the actual classes behind the current screen, menu, player, level or server. Use `java search` to find class names in game and mod files reported by the loader. Names may differ between loaders and mappings. Copy a fully qualified name from the results or select a live target directly.
+
+```bash
+mcmcp java runtime
+mcmcp java search Grid --mod ae2 --limit 10
+mcmcp java class java.lang.String --query substring
+mcmcp java class --target screen --inherited --query click
+mcmcp java class --target item --item-id minecraft:diamond_sword
+mcmcp java class --target block_entity                   # Aim at a machine or chest
+mcmcp java class --target block_entity -x 10 -y 64 -z -5
+mcmcp java threads "Server thread" --stacks --max-frames 12
+```
+
+Class inspection reports type relationships and member signatures without reading field values or calling methods on the inspected object. Thread stacks are optional snapshots. Use `--offset` and `--limit` to page through results.
+
+### Profiling and lag diagnosis
+
+Use `mcmcp status` on the instance you want to measure. These commands require the matching mod. Starting, stopping, cancelling and collecting a heap summary require both `allowActions` and `allowCommands`. The bridge keeps reports local and does not send them to a viewer.
+
+```bash
+mcmcp spark health
+mcmcp spark status
+mcmcp spark analyze active --limit 5     # Existing sampler, potentially incomplete windows
+mcmcp spark start --duration 30 --only-ticks-over 50
+# Reproduce the lag, then wait for completion or stop early
+mcmcp spark stop
+mcmcp spark analyze --limit 10
+mcmcp spark reports
+mcmcp spark analyze "$REPORT" --thread "Server thread" --query minecraft
+
+# Alternative captures, one at a time
+mcmcp spark start --thread '*' --grouping name --duration 20
+mcmcp spark start --mode allocation --duration 15
+mcmcp spark start --mode ticks --duration 60 --only-ticks-over 50
+mcmcp spark heap --limit 10
+
+# Server-side tick profilers
+mcmcp observable start --duration 30
+mcmcp observable analyze --query hopper
+mcmcp carpet start --mode ticks --duration 30
+mcmcp carpet analyze
+mcmcp carpet start --mode entities --duration 30
+```
+
+- **spark** reports rolling TPS, MSPT, CPU and GC statistics. Timed execution and allocation captures use spark's sampler and save standard `.sparkprofile` files. An existing automatic background sampler restarts with a fresh history afterwards. Check `spark analyze active` first if the history matters. A manually started sampler stays under its owner's control. The native allocation sampler depends on platform support. Use `--force-java` for Java execution sampling and `--thread "Render thread"` to target rendering in a client JVM.
+- Read `hot_self` for costs directly in a method, `hot_inclusive` for costs including callees, and `hot_paths` for the callers of hot leaves. Percentages use the selected thread groups before the query filter. Execution uses sampled milliseconds and allocation uses bytes. `sources` includes self costs attributed by spark. Sleeping and waiting can dominate an idle profile.
+- `spark heap` collects a class histogram (`.sparkheap`) and may pause the JVM. Saved reports are under spark's own directory, normally `config/spark`. Use the basename from `spark reports` to analyze another local file up to 32 MiB. A tick recording stays in memory and is available as `spark analyze ticks` with percentiles, the longest spikes and GC events when supported. Their offsets share the same time origin.
+- **Observable** ranks expensive ticking objects with positions when available. **Carpet** measures tick phases or entity types. Use `status`, `stop`, `cancel` and `analyze` under each provider. Analysis reads the current sample or the last completed sample in memory. Their `measured_percent` is a share of the measured entries, which can overlap.
+
+### One-off KubeJS Scripts
+
+Script execution is disabled by default. For a trusted local instance with KubeJS installed, set a strong, nonempty `authToken` in `config/mcmcp.json`, bind to `127.0.0.1`, enable `allowActions` and `allowCommands`, and add `-Dmcmcp.allowKubeJsEval=true` to the game's JVM arguments. Restart the instance. Provide the matching token through `MCMCP_TOKEN`. When several instances are running, select one with `--port`.
+
+```bash
+mcmcp --port 25580 status
+mcmcp --port 25580 kubejs eval '({ item: typeof Item, server: typeof server, level: typeof level, player: typeof player })'
+mcmcp --port 25580 kubejs eval --side client --file ./inspect.js
+printf '6 * 7' | mcmcp --port 25580 kubejs eval --file -
+```
+
+The bridge uses the KubeJS `addToScope` API to expose `server` on the server side and `level` and `player` when available. On a dedicated server, `player` can be the first online player. Verify the player before making changes.
+
+Check `mcmcp status` for `allow_kubejs_eval` and the `kubejs` integration. Supply one inline script, a local UTF-8 file or stdin. The limit is 32,768 UTF-16 code units. The default side is `server` and needs an integrated or dedicated server. Use `--side client` on a client.
+
+The bridge runs the snippet in an active KubeJS context without installing a script file. The last expression supplies `result`, which can be a primitive, plain JavaScript object or array. The response also includes `result_type`, `elapsed_ms` and `side`. Console output goes to the KubeJS logs.
+
+Run only trusted, short snippets. Scripts can modify game state or block the game thread. A timeout does not cancel execution. The CLI does not automatically retry an evaluation.
+
 ### Player Controls, UI Opening & Universal Mod Configs
 
 ```bash
@@ -333,9 +438,9 @@ mcmcp ftbquests claim
 
 ---
 
-## MCP Tool Architecture (112 Tools Total)
+## MCP Tool Architecture (127 Tools Total)
 
-### 40 Core Tools (Always Available)
+### 47 Core Tools (Always Available)
 
 | Category | Tools |
 |---|---|
@@ -343,13 +448,15 @@ mcmcp ftbquests claim
 | **World Location** | `mc_locate_biome`, `mc_locate_structure` |
 | **Blocks & Machines** | `mc_get_block_info`, `mc_scan_blocks`, `mc_inspect_machine` |
 | **Items & Inventory** | `mc_get_inventory`, `mc_get_item_info`, `mc_search_items` |
+| **Java diagnostics** | `mc_java_runtime`, `mc_java_search_classes`, `mc_java_class_info`, `mc_java_threads` |
+| **Recipes** | `mc_list_recipe_types`, `mc_search_recipes`, `mc_get_recipe` |
 | **Player & Entities** | `mc_get_player_info`, `mc_get_nearby_entities` |
 | **Gameplay Actions** | `mc_player_look`, `mc_player_move`, `mc_select_hotbar`, `mc_interact_block`, `mc_click_block`, `mc_interact_entity`, `mc_use_item`, `mc_attack`, `mc_drop_item` |
 | **Commands & Chat** | `mc_execute_command`, `mc_send_chat` |
 | **Screenshots & GUI Control** | `mc_take_screenshot`, `mc_get_ui_info`, `mc_ui_open`, `mc_ui_click`, `mc_ui_hover`, `mc_ui_drag`, `mc_ui_click_slot`, `mc_ui_type_text`, `mc_ui_key_press`, `mc_ui_scroll`, `mc_ui_close` |
 | **Universal Mod Configs** | `mc_config_list`, `mc_config_get`, `mc_config_form`, `mc_config_set` |
 
-### 72 Conditional Mod Integration Tools (38 Integrations, Zero Hard Dependencies)
+### 80 Conditional Mod Integration Tools (42 Integrations, Zero Hard Dependencies)
 
 | Mod / Ecosystem | Mod ID(s) | MCP Tools |
 |---|---|---|
@@ -390,6 +497,10 @@ mcmcp ftbquests claim
 | **Modular / Custom Machinery** | `modular_machinery_reborn`, `modularmachinery`, `custommachinery` | `mm_get_machine_info` |
 | **Draconic Evolution (龙研)** | `draconicevolution` | `de_get_block_info` |
 | **Curios / Trinkets** | `curios`, `trinkets` | `curios_get_equipped` |
+| **spark** | `spark` | `spark_profiler`, `spark_health`, `spark_reports`, `spark_analyze`, `spark_heap_summary` |
+| **Observable** | `observable` | `observable_profile` |
+| **Carpet** | `carpet` | `carpet_profile` |
+| **KubeJS** | `kubejs` | `kubejs_eval` (requires explicit opt-in) |
 | **JEI / EMI / REI** | `jei`, `emi`, `roughlyenoughitems` | `jei_get_state` |
 
 ---
@@ -409,13 +520,15 @@ mcmcp ftbquests claim
 
 ## Building & Testing from Source
 
-Requirements: **JDK 21** (compiles both MC 1.21.1 with Java 21 and MC 1.20.1 with `--release 17`) and **Python 3.10+**.
+Requirements: **JDK 21** (compiles MC 1.21.x with Java 21 and MC 1.18.2–1.20.4 with `--release 17`) and **Python 3.10+**.
 
 ```bash
-# Build all 4 release JARs and run Java core tests
+# Build all 17 release JARs across all 8 Minecraft version tracks and run Java core tests
 ./build-all.sh
+# Or build a subset of version tracks:
+PROJECTS_FILTER="mc121 mc120" ./build-all.sh
 # Or specify a custom release version:
-./build-all.sh 1.0.1
+./build-all.sh 1.2.0
 
 # Run Java core tests only
 ./gradlew -p core test --no-daemon
@@ -433,7 +546,7 @@ Built JARs are collected into `dist/`.
 
 ### Workflows & Release Channels
 
-- **`.github/workflows/ci.yml`**: Runs on every push/PR to `main` — executes Java core JUnit 5 tests, Python CLI pytest (3.10 & 3.12), `python -m build` + `twine check`, and builds all 4 MC 1.21.1 / 1.20.1 JARs in parallel.
+- **`.github/workflows/ci.yml`**: Runs on every push/PR to `main` — executes Java core JUnit 5 tests, Python CLI pytest (3.10 & 3.12), `python -m build` + `twine check`, and builds all 17 JARs across all 8 Minecraft version tracks in parallel.
 - **`.github/workflows/release.yml`**: Triggered automatically when pushing a version tag matching `v*` or manually via **Actions -> Release -> Run workflow**.
 - **`.github/workflows/nightly.yml`**: Daily at `02:00 UTC` (or manual dispatch) — builds a rolling `nightly` GitHub Pre-release from `main` (never pollutes PyPI / Modrinth / CurseForge).
 
@@ -460,21 +573,36 @@ git push origin v1.0.0
 | **Modrinth** | `MODRINTH_PROJECT_ID = <project-id>` | `MODRINTH_TOKEN` | Create project on Modrinth -> create PAT with `CREATE_VERSION` scope. |
 | **CurseForge** | `CURSEFORGE_PROJECT_ID = <numeric-id>` | `CURSEFORGE_TOKEN` | Create project on CurseForge -> generate API token at `authors.curseforge.com/account/api-tokens`. |
 
+### CurseForge project page
+
+The release workflow uploads mod files and changelogs. To update the project page, open **MC MCP** in the [CurseForge author dashboard](https://authors.curseforge.com/#/projects), select Markdown for **Description** and paste the contents of [docs/curseforge.md](docs/curseforge.md).
+
+Suggested **Summary**
+
+> Connect an AI assistant or terminal to Minecraft to check your inventory, find villages, troubleshoot machines and control your character.
+
 ---
 
 ## Project Structure
 
 ```text
 mc-mcp/
-├── .github/workflows/ # CI (ci.yml) & tag-triggered Release/PyPI/Modrinth/CurseForge (release.yml)
-├── core/              # Pure Java 17 MCP HTTP server, JSON-RPC 2.0, tool registry, discovery beacons, 29 integrations, JUnit 5 tests
-├── mc-shared/         # Shared MC 1.20/1.21 GameBridge, isolated ClientOps, TechCapabilityProbe, Mixins
-├── mc121/             # Architectury Loom build for MC 1.21.1 (Fabric + NeoForge)
-├── mc120/             # Architectury Loom build for MC 1.20.1 (Fabric + Forge)
+├── .github/workflows/ # CI (ci.yml), Nightly (nightly.yml), & tag-triggered Release/PyPI/Modrinth/CurseForge (release.yml)
+├── core/              # Pure Java 17 MCP HTTP server, JSON-RPC 2.0, tool registry, discovery beacons, 42 integrations, JUnit 5 tests
+├── mc-shared/         # Cross-version GameBridge, McVersionShim interface, isolated ClientOps, TechCapabilityProbe, shared assets
+├── mc-mixins-screen/  # Shared ScreenModifierMixin for MC 1.18.2 – 1.21.8 (1.21.11 uses MinecraftModifierMixin)
+├── mc12111/           # Architectury Loom build for MC 1.21.11 (Fabric + NeoForge)
+├── mc1218/            # Architectury Loom build for MC 1.21.6–1.21.8 (Fabric + NeoForge)
+├── mc1214/            # Architectury Loom build for MC 1.21.2–1.21.4 (Fabric + NeoForge)
+├── mc121/             # Architectury Loom build for MC 1.21–1.21.1 (Fabric + NeoForge)
+├── mc1204/            # Architectury Loom build for MC 1.20.3–1.20.4 (Fabric + Forge + NeoForge)
+├── mc120/             # Architectury Loom build for MC 1.20–1.20.1 (Fabric + Forge)
+├── mc119/             # Architectury Loom build for MC 1.19.2 (Fabric + Forge)
+├── mc118/             # Architectury Loom build for MC 1.18.2 (Fabric + Forge)
 ├── cli/               # Python Click auto-discovering CLI (`mcmcp-cli` -> `mcmcp`) + pytest suite
 ├── skills/            # Main skill (`minecraft-mcmcp` + `references/`) & 5 companion sub-skills
 ├── install-skills.sh  # Symlinks skills into ~/.agents/skills/ (or custom target dir)
-├── build-all.sh       # Runs core tests and builds all 4 release JARs into dist/
+├── build-all.sh       # Runs core tests and builds all 17 release JARs into dist/
 └── LICENSE            # MIT License
 ```
 

@@ -13,11 +13,27 @@ fi
 echo "==> Running core unit tests..."
 "$ROOT_DIR/gradlew" -p "$ROOT_DIR/core" test "${GRADLE_ARGS[@]}"
 
-echo "==> Building MC 1.21.1 (Fabric + NeoForge)..."
-"$ROOT_DIR/gradlew" -p "$ROOT_DIR/mc121" build "${GRADLE_ARGS[@]}"
+PROJECTS=(
+    "mc12111:MC 1.21.11 (Fabric + NeoForge):fabric neoforge"
+    "mc1218:MC 1.21.8 (Fabric + NeoForge):fabric neoforge"
+    "mc1214:MC 1.21.4 (Fabric + NeoForge):fabric neoforge"
+    "mc121:MC 1.21.1 (Fabric + NeoForge):fabric neoforge"
+    "mc1204:MC 1.20.4 (Fabric + Forge + NeoForge):fabric forge neoforge"
+    "mc120:MC 1.20.1 (Fabric + Forge):fabric forge"
+    "mc119:MC 1.19.2 (Fabric + Forge):fabric forge"
+    "mc118:MC 1.18.2 (Fabric + Forge):fabric forge"
+)
 
-echo "==> Building MC 1.20.1 (Fabric + Forge)..."
-"$ROOT_DIR/gradlew" -p "$ROOT_DIR/mc120" build "${GRADLE_ARGS[@]}"
+# Optional filter via PROJECTS_FILTER="mc121 mc120"
+for entry in "${PROJECTS[@]}"; do
+    IFS=':' read -r proj label loaders <<< "$entry"
+    if [[ -n "${PROJECTS_FILTER:-}" ]] && [[ " ${PROJECTS_FILTER} " != *" ${proj} "* ]]; then
+        continue
+    fi
+    echo "==> Building ${label}..."
+    rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/fabric-loom/minecraftMaven/loom/mappings"
+    "$ROOT_DIR/gradlew" -p "$ROOT_DIR/${proj}" remapJar "${GRADLE_ARGS[@]}"
+done
 
 mkdir -p "$DIST_DIR"
 rm -f "$DIST_DIR"/*.jar
@@ -33,10 +49,15 @@ copy_release_jar() {
     done
 }
 
-copy_release_jar "$ROOT_DIR/mc121/fabric/build/libs"
-copy_release_jar "$ROOT_DIR/mc121/neoforge/build/libs"
-copy_release_jar "$ROOT_DIR/mc120/fabric/build/libs"
-copy_release_jar "$ROOT_DIR/mc120/forge/build/libs"
+for entry in "${PROJECTS[@]}"; do
+    IFS=':' read -r proj label loaders <<< "$entry"
+    if [[ -n "${PROJECTS_FILTER:-}" ]] && [[ " ${PROJECTS_FILTER} " != *" ${proj} "* ]]; then
+        continue
+    fi
+    for loader in $loaders; do
+        copy_release_jar "$ROOT_DIR/${proj}/${loader}/build/libs"
+    done
+done
 
 echo "==> Done! Release JARs in $DIST_DIR:"
 ls -lh "$DIST_DIR"

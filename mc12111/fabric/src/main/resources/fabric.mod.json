@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "mcmcp",
+  "version": "${version}",
+  "name": "MC MCP Bridge",
+  "description": "Cross-loader, cross-version Model Context Protocol (MCP) HTTP server for Minecraft with screenshots, world/entity/UI inspection & control, 5-layer universal tech telemetry, and 29 zero-dependency conditional mod integrations (AE2 + multi-planner/stall/pattern analysis, ExtendedAE, Crystal Science, Lightning Tech, OmniSequence, NeoECO, Mekanism, GTCEu, Create, FTB Quests, and more).",
+  "authors": ["yoshino-s"],
+  "contact": {
+    "homepage": "https://github.com/yoshino-s/mc-mcp",
+    "sources": "https://github.com/yoshino-s/mc-mcp",
+    "issues": "https://github.com/yoshino-s/mc-mcp/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/mcmcp/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "dev.mcmcp.fabric.McMcpFabricMod"
+    ]
+  },
+  "mixins": [
+    "mcmcp.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": ">=1.21.11 <1.22",
+    "java": ">=21"
+  }
+}

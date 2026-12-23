@@ -181,7 +181,7 @@ class McpBridgeCoreTest {
 
             // All optional integrations should be disabled since only 'minecraft' is loaded
             JsonArray integrations = healthJson.getAsJsonArray("integrations");
-            assertEquals(38, integrations.size());
+            assertEquals(42, integrations.size());
             for (var el : integrations) {
                 assertFalse(el.getAsJsonObject().get("enabled").getAsBoolean());
             }
@@ -219,6 +219,9 @@ class McpBridgeCoreTest {
             for (var t : tools) {
                 String name = t.getAsJsonObject().get("name").getAsString();
                 assertFalse(name.startsWith("ftbquests_"), "FTB Quests tool must not exist when mod is absent");
+                assertFalse(name.startsWith("kubejs_"), "KubeJS tools require the mod");
+                assertFalse(name.startsWith("spark_") || name.startsWith("observable_") || name.startsWith("carpet_"),
+                        "Profiler tools require their mods");
                 assertFalse(name.startsWith("ae2_"), "AE2 tool must not exist when mod is absent");
                 assertFalse(name.startsWith("rs_"), "RS tool must not exist when mod is absent");
                 assertFalse(name.startsWith("mek_"), "Mekanism tool must not exist when mod is absent");

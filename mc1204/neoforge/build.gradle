@@ -1,0 +1,11 @@
+dependencies {
+    neoForge "net.neoforged:neoforge:${rootProject.neoforge_version}"
+}
+
+jar {
+    manifest {
+        attributes(
+            'MixinConfigs': 'mcmcp.mixins.json'
+        )
+    }
+}

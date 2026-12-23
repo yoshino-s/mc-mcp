@@ -8,6 +8,8 @@ import dev.mcmcp.core.config.ModConfigManager;
 import dev.mcmcp.core.mcp.McpTool;
 import dev.mcmcp.core.mcp.McpToolRegistry;
 import dev.mcmcp.core.mcp.McpToolResult;
+import dev.mcmcp.core.recipe.RecipeQuery;
+import dev.mcmcp.core.integrations.JeiRecipes;
 import dev.mcmcp.core.util.JsonHelper;
 
 import java.util.List;
@@ -20,10 +22,12 @@ public final class CoreToolRegistrar {
 
     public static void registerAll(McpToolRegistry registry, GameBridge bridge, McpBridgeConfig config) {
         registerSystemTools(registry, bridge, config);
+        JavaDebugTools.register(registry, bridge);
         registerScreenshotTools(registry, bridge, config);
         registerWorldTools(registry, bridge);
         registerBlockTools(registry, bridge, config);
         registerItemTools(registry, bridge);
+        registerRecipeTools(registry, bridge);
         registerPlayerTools(registry, bridge);
         registerActionTools(registry, bridge, config);
         registerUiTools(registry, bridge, config);
@@ -46,6 +50,7 @@ public final class CoreToolRegistrar {
                     obj.addProperty("has_server", bridge.hasIntegratedOrDedicatedServer());
                     obj.addProperty("allow_actions", config.allowActions);
                     obj.addProperty("allow_commands", config.allowCommands);
+                    obj.addProperty("allow_kubejs_eval", bridge.isModLoaded("kubejs") && config.kubeJsEvalDisabledReason() == null);
                     obj.addProperty("tool_count", registry.size());
                     obj.add("integrations", registry.toIntegrationsJson());
                     return McpToolResult.json(obj);
@@ -317,6 +322,57 @@ public final class CoreToolRegistrar {
                     return McpToolResult.json(bridge.searchItems(query, modId, tag, limit, offset));
                 }
         ));
+    }
+
+    private static void registerRecipeTools(McpToolRegistry registry, GameBridge bridge) {
+        registry.register(new McpTool(
+                "mc_list_recipe_types",
+                "List all loaded recipe types and recipe counts, including modded machines. Use the type IDs in mc_search_recipes.",
+                "recipe",
+                recipeSchema()
+                        .stringProp("query", "Case-insensitive substring of the recipe type ID")
+                        .stringProp("mod_id", "Exact recipe ID namespace, e.g. minecraft or kubejs")
+                        .build(),
+                args -> recipeResult(bridge, args, RecipeQuery.types(args))
+        ));
+        registry.register(new McpTool(
+                "mc_search_recipes",
+                "Browse loaded vanilla, data pack and modded recipes by ID, type, ingredients or products. "
+                        + "Filters combine with AND. Omit filters to page through all recipes. Dynamic recipes may omit inputs or outputs.",
+                "recipe",
+                recipeSchema()
+                        .stringProp("query", "Keyword in recipe ID, type, serializer, input or output (including item display names)")
+                        .stringProp("input", "Ingredient ID, keyword or #tag, e.g. minecraft:oak_planks or #minecraft:planks")
+                        .stringProp("output", "Product ID or keyword, e.g. minecraft:iron_ingot")
+                        .stringProp("type", "Exact loaded type ID, e.g. minecraft:smelting or gtceu:assembler")
+                        .stringProp("mod_id", "Exact recipe ID namespace (independent of machine or output namespace)")
+                        .intProp("limit", "Results per page (default 20, max 100)")
+                        .intProp("offset", "Number of matching recipes to skip (default 0)")
+                        .boolProp("include_details", "Include ingredient slots and serialized recipe data when available (default false)")
+                        .build(),
+                args -> recipeResult(bridge, args, RecipeQuery.search(args))
+        ));
+        registry.register(new McpTool(
+                "mc_get_recipe",
+                "Look up one loaded recipe by exact ID. Includes available amounts, pattern, processing parameters and mod-specific data.",
+                "recipe",
+                recipeSchema().stringPropRequired("recipe_id", "Recipe ID from mc_search_recipes").build(),
+                args -> recipeResult(bridge, args, RecipeQuery.get(args))
+        ));
+    }
+
+    private static JsonHelper.SchemaBuilder recipeSchema() {
+        return JsonHelper.objectSchema().enumProp("source",
+                "Use the live recipe manager (default) or the client JEI catalog for viewer-only recipes. Use the same source when fetching an ID.",
+                List.of("manager", "jei"), false);
+    }
+
+    private static McpToolResult recipeResult(GameBridge bridge, JsonObject args, RecipeQuery query) throws Exception {
+        return switch (JsonHelper.getString(args, "source", "manager")) {
+            case "manager" -> McpToolResult.json(bridge.queryRecipes(query));
+            case "jei" -> McpToolResult.json(JeiRecipes.query(bridge, query));
+            default -> McpToolResult.error("Expected source 'manager' or 'jei'.");
+        };
     }
 
     private static void registerPlayerTools(McpToolRegistry registry, GameBridge bridge) {

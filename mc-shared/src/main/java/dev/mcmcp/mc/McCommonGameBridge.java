@@ -1,29 +1,24 @@
 package dev.mcmcp.mc;
 
+import com.google.common.collect.MapMaker;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.datafixers.util.Pair;
 import dev.mcmcp.core.bridge.GameBridge;
 import dev.mcmcp.core.config.McpBridgeConfig;
-import net.minecraft.commands.CommandSource;
-import net.minecraft.commands.CommandSourceStack;
+import dev.mcmcp.core.recipe.RecipeCatalog;
+import dev.mcmcp.core.recipe.RecipeContents;
+import dev.mcmcp.core.recipe.RecipeQuery;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.Holder;
-import net.minecraft.core.HolderSet;
-import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.Container;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -33,15 +28,14 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
-import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Heightmap;
-import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -59,9 +53,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 
 /**
  * Shared cross-version (MC 1.20.x & 1.21.x) and cross-loader (Fabric, Forge, NeoForge)
@@ -75,13 +69,26 @@ public class McCommonGameBridge implements GameBridge {
     private final McpBridgeConfig config;
     private final McClientOps clientOps;
 
+    // Weak identity keys prevent stale hits after /reload without retaining old worlds.
+    private final Map<Recipe<?>, RecipeContents> recipeCache = new MapMaker().weakKeys().makeMap();
     private volatile MinecraftServer activeServer;
+    private final List<Runnable> serverStopListeners = new CopyOnWriteArrayList<>();
 
     public McCommonGameBridge(PlatformBridge platform, McVersionShim shim, McpBridgeConfig config) {
         this.platform = platform;
         this.shim = shim;
         this.config = config;
         this.clientOps = platform.isClientEnvironment() ? new McClientOps(this, shim) : null;
+    }
+
+    McVersionShim getShim() {
+        return shim;
+    }
+
+    static String namespaceOf(String id) {
+        if (id == null) return "minecraft";
+        int idx = id.indexOf(':');
+        return idx > 0 ? id.substring(0, idx) : "minecraft";
     }
 
     public void setActiveServer(MinecraftServer server) {
@@ -92,8 +99,14 @@ public class McCommonGameBridge implements GameBridge {
 
     public void clearActiveServer(MinecraftServer server) {
         if (this.activeServer == server) {
+            serverStopListeners.forEach(Runnable::run);
             this.activeServer = null;
         }
+    }
+
+    @Override
+    public void onServerStopping(Runnable listener) {
+        serverStopListeners.add(listener);
     }
 
     public void onClientTick() {
@@ -182,6 +195,36 @@ public class McCommonGameBridge implements GameBridge {
     // --- Native Object Accessors ---
 
     @Override
+    public Object getServerObject() {
+        return resolveServer();
+    }
+
+    @Override public int getServerTickCount() { return resolveServer().getTickCount(); }
+    @Override public Object getProfilerCommandSource() { return resolveServer().createCommandSourceStack(); }
+
+    @Override
+    public ProfileTarget describeProfileTarget(Object target, Object dimension, String name) {
+        if (target instanceof Entity e) {
+            BlockPos pos = e.blockPosition();
+            return new ProfileTarget("entity", shim.getEntityTypeId(e.getType()), shim.getDimensionId(shim.getEntityLevel(e)),
+                    e.getId(), new ProfilePosition(pos.getX(), pos.getY(), pos.getZ()));
+        }
+        if (target instanceof BlockPos pos && dimension instanceof ResourceKey<?> key) {
+            return new ProfileTarget("block", name, shim.getResourceKeyId(key), null,
+                    new ProfilePosition(pos.getX(), pos.getY(), pos.getZ()));
+        }
+        if (dimension instanceof Level level) {
+            if (target instanceof EntityType<?> type) {
+                return new ProfileTarget("entity", shim.getEntityTypeId(type), shim.getDimensionId(level), null, null);
+            }
+            if (target instanceof BlockEntityType<?> type) {
+                return new ProfileTarget("block_entity", shim.getBlockEntityTypeId(type), shim.getDimensionId(level), null, null);
+            }
+        }
+        return null;
+    }
+
+    @Override
     public Object getClientPlayerObject() {
         return clientOps != null ? clientOps.getClientPlayer() : null;
     }
@@ -209,7 +252,7 @@ public class McCommonGameBridge implements GameBridge {
     public Object getServerLevelObject() {
         Object sp = getServerPlayerObject();
         if (sp instanceof ServerPlayer serverPlayer) {
-            return serverPlayer.serverLevel();
+            return shim.getServerPlayerLevel(serverPlayer);
         }
         MinecraftServer server = resolveServer();
         return server != null ? server.overworld() : null;
@@ -237,6 +280,20 @@ public class McCommonGameBridge implements GameBridge {
         Object sl = getServerLevelObject();
         if (sl instanceof Level lvl) return lvl.getBlockEntity(pos);
         return null;
+    }
+
+    @Override
+    public String getLoadedBlockEntityClass(int x, int y, int z, boolean server) {
+        Object world = server ? getServerLevelObject() : getClientLevelObject();
+        BlockPos pos = new BlockPos(x, y, z);
+        if (!(world instanceof Level level) || !level.hasChunkAt(pos)) return null;
+        BlockEntity entity = level.getBlockEntity(pos);
+        return entity == null ? null : entity.getClass().getName();
+    }
+
+    @Override
+    public String getItemClass(String itemId) {
+        return shim.findItem(itemId).map(item -> item.getClass().getName()).orElse(null);
     }
 
     @Override
@@ -283,9 +340,7 @@ public class McCommonGameBridge implements GameBridge {
 
     @Override
     public Object resolveItemStackById(String itemId, int count) {
-        ResourceLocation rl = ResourceLocation.tryParse(itemId);
-        if (rl == null) return null;
-        Optional<Item> opt = BuiltInRegistries.ITEM.getOptional(rl);
+        Optional<Item> opt = shim.findItem(itemId);
         return opt.map(item -> new ItemStack(item, Math.max(1, count))).orElse(null);
     }
 
@@ -301,7 +356,7 @@ public class McCommonGameBridge implements GameBridge {
         if (clientOps == null) {
             throw new IllegalStateException("Screenshots are only available on Minecraft clients.");
         }
-        return runOnMainThread(() -> clientOps.captureScreenshot(maxWidth, maxHeight, savePath, cropToGui));
+        return awaitFuture(shim.captureScreenshotAsync(maxWidth, maxHeight, savePath, cropToGui));
     }
 
     // --- World Info ---
@@ -314,23 +369,23 @@ public class McCommonGameBridge implements GameBridge {
             Player player = resolveAnyPlayer();
 
             JsonObject out = new JsonObject();
-            out.addProperty("dimension", level.dimension().location().toString());
+            out.addProperty("dimension", shim.getDimensionId(level));
             out.addProperty("game_time", level.getGameTime());
             out.addProperty("day_time", level.getDayTime());
             out.addProperty("time_of_day", level.getDayTime() % 24000L);
             out.addProperty("day_number", level.getDayTime() / 24000L);
-            out.addProperty("is_day", level.isDay());
+            out.addProperty("is_day", shim.isDay(level));
             out.addProperty("is_raining", level.isRaining());
             out.addProperty("is_thundering", level.isThundering());
             out.addProperty("rain_level", level.getRainLevel(1.0F));
             out.addProperty("difficulty", level.getDifficulty().getKey());
             out.addProperty("hardcore", level.getLevelData().isHardcore());
             out.addProperty("sea_level", level.getSeaLevel());
-            out.addProperty("min_build_height", level.getMinBuildHeight());
-            out.addProperty("max_build_height", level.getMaxBuildHeight());
+            out.addProperty("min_build_height", shim.getMinBuildHeight(level));
+            out.addProperty("max_build_height", shim.getMaxBuildHeight(level));
             out.addProperty("is_client_side", level.isClientSide());
 
-            BlockPos spawn = level.getSharedSpawnPos();
+            BlockPos spawn = shim.getSharedSpawnPos(level);
             JsonObject spawnObj = new JsonObject();
             spawnObj.addProperty("x", spawn.getX());
             spawnObj.addProperty("y", spawn.getY());
@@ -340,7 +395,7 @@ public class McCommonGameBridge implements GameBridge {
             if (player != null) {
                 BlockPos pp = player.blockPosition();
                 level.getBiome(pp).unwrapKey().ifPresent(key ->
-                        out.addProperty("biome_at_player", key.location().toString()));
+                        out.addProperty("biome_at_player", shim.getResourceKeyId(key)));
                 out.addProperty("light_level_at_player", level.getMaxLocalRawBrightness(pp));
             }
 
@@ -373,8 +428,8 @@ public class McCommonGameBridge implements GameBridge {
                 if (server == null) throw new IllegalStateException("Server not running.");
                 Object spObj = getServerPlayerObject();
                 String currentDim = (spObj instanceof ServerPlayer sp)
-                        ? sp.serverLevel().dimension().location().toString()
-                        : server.overworld().dimension().location().toString();
+                        ? shim.getDimensionId(shim.getServerPlayerLevel(sp))
+                        : shim.getDimensionId(server.overworld());
 
                 JsonObject out = new JsonObject();
                 out.addProperty("current_dimension", currentDim);
@@ -382,7 +437,7 @@ public class McCommonGameBridge implements GameBridge {
 
                 JsonArray dims = new JsonArray();
                 for (ServerLevel lvl : server.getAllLevels()) {
-                    String id = lvl.dimension().location().toString();
+                    String id = shim.getDimensionId(lvl);
                     if (lcFilter != null && !id.toLowerCase(Locale.ROOT).contains(lcFilter)) continue;
                     dims.add(serializeDimensionInfo(lvl, id.equals(currentDim)));
                 }
@@ -395,7 +450,7 @@ public class McCommonGameBridge implements GameBridge {
         return runOnMainThread(() -> {
             Level level = resolveAnyLevel();
             if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
-            String currentDim = level.dimension().location().toString();
+            String currentDim = shim.getDimensionId(level);
 
             JsonObject out = new JsonObject();
             out.addProperty("current_dimension", currentDim);
@@ -427,30 +482,19 @@ public class McCommonGameBridge implements GameBridge {
 
     private JsonObject serializeDimensionInfo(Level lvl, boolean isCurrent) {
         JsonObject d = new JsonObject();
-        DimensionType dt = lvl.dimensionType();
-        d.addProperty("id", lvl.dimension().location().toString());
+        d.addProperty("id", shim.getDimensionId(lvl));
         d.addProperty("is_current", isCurrent);
         d.addProperty("loaded_locally", true);
-        d.addProperty("coordinate_scale", dt.coordinateScale());
-        d.addProperty("min_build_height", lvl.getMinBuildHeight());
-        d.addProperty("max_build_height", lvl.getMaxBuildHeight());
-        d.addProperty("height", dt.height());
-        d.addProperty("logical_height", dt.logicalHeight());
+        d.addProperty("min_build_height", shim.getMinBuildHeight(lvl));
+        d.addProperty("max_build_height", shim.getMaxBuildHeight(lvl));
         d.addProperty("sea_level", lvl.getSeaLevel());
-        d.addProperty("has_skylight", dt.hasSkyLight());
-        d.addProperty("has_ceiling", dt.hasCeiling());
-        d.addProperty("ultra_warm", dt.ultraWarm());
-        d.addProperty("natural", dt.natural());
-        d.addProperty("bed_works", dt.bedWorks());
-        d.addProperty("respawn_anchor_works", dt.respawnAnchorWorks());
-        d.addProperty("piglin_safe", dt.piglinSafe());
-        d.addProperty("has_raids", dt.hasRaids());
+        shim.fillDimensionTypeAttributes(lvl, d);
         d.addProperty("day_time", lvl.getDayTime());
-        d.addProperty("is_day", lvl.isDay());
+        d.addProperty("is_day", shim.isDay(lvl));
         d.addProperty("is_raining", lvl.isRaining());
         d.addProperty("is_thundering", lvl.isThundering());
 
-        BlockPos spawn = lvl.getSharedSpawnPos();
+        BlockPos spawn = shim.getSharedSpawnPos(lvl);
         JsonObject spawnObj = new JsonObject();
         spawnObj.addProperty("x", spawn.getX());
         spawnObj.addProperty("y", spawn.getY());
@@ -478,16 +522,10 @@ public class McCommonGameBridge implements GameBridge {
             return runOnMainThread(() -> {
                 Level level = resolveAnyLevel();
                 if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
-                Optional<Registry<Biome>> regOpt = level.registryAccess().registry(Registries.BIOME);
                 JsonObject out = new JsonObject();
-                out.addProperty("dimension", level.dimension().location().toString());
+                out.addProperty("dimension", shim.getDimensionId(level));
                 out.addProperty("query", biome != null ? biome : "");
-                List<String> matchedIds = new ArrayList<>();
-                if (regOpt.isPresent()) {
-                    for (Holder.Reference<Biome> ref : matchHolders(regOpt.get(), Registries.BIOME, biome)) {
-                        matchedIds.add(ref.key().location().toString());
-                    }
-                }
+                List<String> matchedIds = shim.listMatchingBiomes(level, biome);
                 if (listOnly) {
                     out.addProperty("list_only", true);
                     out.addProperty("total_matches", matchedIds.size());
@@ -509,16 +547,13 @@ public class McCommonGameBridge implements GameBridge {
             MinecraftServer server = resolveServer();
             if (server == null) throw new IllegalStateException("Server not running.");
             ServerLevel targetLevel = resolveTargetServerLevel(server, dimension);
-            Registry<Biome> biomeReg = targetLevel.registryAccess().registryOrThrow(Registries.BIOME);
-
-            List<Holder.Reference<Biome>> matched = matchHolders(biomeReg, Registries.BIOME, biome);
-            List<String> matchedIds = matched.stream().map(r -> r.key().location().toString()).sorted().toList();
 
             JsonObject out = new JsonObject();
-            out.addProperty("dimension", targetLevel.dimension().location().toString());
+            out.addProperty("dimension", shim.getDimensionId(targetLevel));
             out.addProperty("query", biome != null ? biome : "");
 
             if (listOnly) {
+                List<String> matchedIds = shim.listMatchingBiomes(targetLevel, biome);
                 out.addProperty("list_only", true);
                 out.addProperty("total_matches", matchedIds.size());
                 out.add("biomes", toStringArray(matchedIds, 200));
@@ -529,36 +564,29 @@ public class McCommonGameBridge implements GameBridge {
             out.add("origin", blockPosJson(origin));
             out.addProperty("radius", radius);
 
-            if (matched.isEmpty()) {
+            List<String> matchedIds = new ArrayList<>();
+            McVersionShim.LocatedTarget located = shim.locateBiome(
+                    targetLevel, biome, origin, radius, horizontalStep, verticalStep, matchedIds);
+            if (matchedIds.isEmpty()) {
                 out.addProperty("found", false);
                 out.addProperty("reason", "No registered biome matched '" + biome + "'. Use list_only=true to browse biomes.");
                 return out;
             }
 
-            Set<ResourceKey<Biome>> keySet = new LinkedHashSet<>();
-            for (Holder.Reference<Biome> ref : matched) {
-                keySet.add(ref.key());
-            }
-            Predicate<Holder<Biome>> predicate = holder -> holder.unwrapKey().map(keySet::contains).orElse(false);
-
-            Pair<BlockPos, Holder<Biome>> result = targetLevel.findClosestBiome3d(
-                    predicate, origin, radius, horizontalStep, verticalStep);
             out.add("matched_biomes", toStringArray(matchedIds, 30));
-
-            if (result == null) {
+            if (located == null) {
                 out.addProperty("found", false);
-                out.addProperty("reason", "No matching biome found within " + radius + " blocks in " + targetLevel.dimension().location() + ".");
+                out.addProperty("reason", "No matching biome found within " + radius + " blocks in " + shim.getDimensionId(targetLevel) + ".");
                 return out;
             }
 
-            BlockPos foundPos = result.getFirst();
-            String foundId = result.getSecond().unwrapKey().map(k -> k.location().toString()).orElse("unknown");
+            BlockPos foundPos = located.pos();
             double dx = foundPos.getX() - origin.getX();
             double dy = foundPos.getY() - origin.getY();
             double dz = foundPos.getZ() - origin.getZ();
 
             out.addProperty("found", true);
-            out.addProperty("biome", foundId);
+            out.addProperty("biome", located.id());
             out.addProperty("x", foundPos.getX());
             out.addProperty("y", foundPos.getY());
             out.addProperty("z", foundPos.getZ());
@@ -576,16 +604,10 @@ public class McCommonGameBridge implements GameBridge {
             return runOnMainThread(() -> {
                 Level level = resolveAnyLevel();
                 if (level == null) throw new IllegalStateException("Not currently in a Minecraft world.");
-                Optional<Registry<Structure>> regOpt = level.registryAccess().registry(Registries.STRUCTURE);
                 JsonObject out = new JsonObject();
-                out.addProperty("dimension", level.dimension().location().toString());
+                out.addProperty("dimension", shim.getDimensionId(level));
                 out.addProperty("query", structure != null ? structure : "");
-                List<String> matchedIds = new ArrayList<>();
-                if (regOpt.isPresent()) {
-                    for (Holder.Reference<Structure> ref : matchHolders(regOpt.get(), Registries.STRUCTURE, structure)) {
-                        matchedIds.add(ref.key().location().toString());
-                    }
-                }
+                List<String> matchedIds = shim.listMatchingStructures(level, structure);
                 if (listOnly) {
                     out.addProperty("list_only", true);
                     out.addProperty("total_matches", matchedIds.size());
@@ -607,16 +629,13 @@ public class McCommonGameBridge implements GameBridge {
             MinecraftServer server = resolveServer();
             if (server == null) throw new IllegalStateException("Server not running.");
             ServerLevel targetLevel = resolveTargetServerLevel(server, dimension);
-            Registry<Structure> structureReg = targetLevel.registryAccess().registryOrThrow(Registries.STRUCTURE);
-
-            List<Holder.Reference<Structure>> matched = matchHolders(structureReg, Registries.STRUCTURE, structure);
-            List<String> matchedIds = matched.stream().map(r -> r.key().location().toString()).sorted().toList();
 
             JsonObject out = new JsonObject();
-            out.addProperty("dimension", targetLevel.dimension().location().toString());
+            out.addProperty("dimension", shim.getDimensionId(targetLevel));
             out.addProperty("query", structure != null ? structure : "");
 
             if (listOnly) {
+                List<String> matchedIds = shim.listMatchingStructures(targetLevel, structure);
                 out.addProperty("list_only", true);
                 out.addProperty("total_matches", matchedIds.size());
                 out.add("structures", toStringArray(matchedIds, 200));
@@ -628,30 +647,28 @@ public class McCommonGameBridge implements GameBridge {
             out.addProperty("radius_chunks", radiusChunks);
             out.addProperty("skip_explored", skipExplored);
 
-            if (matched.isEmpty()) {
+            List<String> matchedIds = new ArrayList<>();
+            McVersionShim.LocatedTarget located = shim.locateStructure(
+                    targetLevel, structure, origin, radiusChunks, skipExplored, matchedIds);
+            if (matchedIds.isEmpty()) {
                 out.addProperty("found", false);
                 out.addProperty("reason", "No registered structure matched '" + structure + "'. Use list_only=true to browse structures.");
                 return out;
             }
 
-            HolderSet<Structure> holderSet = HolderSet.direct(matched);
-            Pair<BlockPos, Holder<Structure>> result = targetLevel.getChunkSource().getGenerator()
-                    .findNearestMapStructure(targetLevel, holderSet, origin, radiusChunks, skipExplored);
             out.add("matched_structures", toStringArray(matchedIds, 30));
-
-            if (result == null) {
+            if (located == null) {
                 out.addProperty("found", false);
-                out.addProperty("reason", "No matching structure found within " + radiusChunks + " chunks in " + targetLevel.dimension().location() + ".");
+                out.addProperty("reason", "No matching structure found within " + radiusChunks + " chunks in " + shim.getDimensionId(targetLevel) + ".");
                 return out;
             }
 
-            BlockPos foundPos = result.getFirst();
-            String foundId = result.getSecond().unwrapKey().map(k -> k.location().toString()).orElse("unknown");
+            BlockPos foundPos = located.pos();
             double dx = foundPos.getX() - origin.getX();
             double dz = foundPos.getZ() - origin.getZ();
 
             out.addProperty("found", true);
-            out.addProperty("structure", foundId);
+            out.addProperty("structure", located.id());
             out.addProperty("x", foundPos.getX());
             out.addProperty("y", foundPos.getY());
             out.addProperty("z", foundPos.getZ());
@@ -667,21 +684,8 @@ public class McCommonGameBridge implements GameBridge {
 
     private ServerLevel resolveTargetServerLevel(MinecraftServer server, String dimension) {
         if (dimension != null && !dimension.isBlank()) {
-            String trimmed = dimension.trim();
-            ResourceLocation exact = ResourceLocation.tryParse(trimmed);
-            if (exact != null) {
-                ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, exact);
-                ServerLevel lvl = server.getLevel(key);
-                if (lvl != null) return lvl;
-            }
-            String lc = trimmed.toLowerCase(Locale.ROOT);
-            for (ServerLevel lvl : server.getAllLevels()) {
-                String id = lvl.dimension().location().toString().toLowerCase(Locale.ROOT);
-                String path = lvl.dimension().location().getPath().toLowerCase(Locale.ROOT);
-                if (id.equals(lc) || path.equals(lc) || id.contains(lc)) {
-                    return lvl;
-                }
-            }
+            ServerLevel lvl = shim.findDimension(server, dimension);
+            if (lvl != null) return lvl;
             throw new IllegalArgumentException("Unknown dimension '" + dimension + "'. Use mc_list_dimensions to see loaded dimensions.");
         }
         Object sl = getServerLevelObject();
@@ -694,81 +698,12 @@ public class McCommonGameBridge implements GameBridge {
             return new BlockPos(x, y != null ? y : targetLevel.getSeaLevel(), z);
         }
         Object spObj = getServerPlayerObject();
-        if (spObj instanceof ServerPlayer sp && sp.serverLevel().dimension().equals(targetLevel.dimension())) {
+        if (spObj instanceof ServerPlayer sp && shim.getServerPlayerLevel(sp).dimension().equals(targetLevel.dimension())) {
             BlockPos bp = sp.blockPosition();
             return new BlockPos(x != null ? x : bp.getX(), y != null ? y : bp.getY(), z != null ? z : bp.getZ());
         }
-        BlockPos spawn = targetLevel.getSharedSpawnPos();
+        BlockPos spawn = shim.getSharedSpawnPos(targetLevel);
         return new BlockPos(x != null ? x : spawn.getX(), y != null ? y : Math.max(targetLevel.getSeaLevel(), spawn.getY()), z != null ? z : spawn.getZ());
-    }
-
-    private static <T> List<Holder.Reference<T>> matchHolders(
-            Registry<T> registry,
-            ResourceKey<? extends Registry<T>> registryKey,
-            String query
-    ) {
-        List<Holder.Reference<T>> all = registry.holders().toList();
-        if (query == null || query.isBlank()) {
-            return all;
-        }
-        String trimmed = query.trim();
-        if (trimmed.startsWith("#")) {
-            String tagStr = trimmed.substring(1);
-            ResourceLocation tagRl = ResourceLocation.tryParse(tagStr);
-            if (tagRl != null) {
-                TagKey<T> tagKey = TagKey.create(registryKey, tagRl);
-                Optional<HolderSet.Named<T>> named = registry.getTag(tagKey);
-                if (named.isPresent()) {
-                    List<Holder.Reference<T>> tagMatches = new ArrayList<>();
-                    for (Holder<T> h : named.get()) {
-                        if (h instanceof Holder.Reference<T> ref) {
-                            tagMatches.add(ref);
-                        } else {
-                            h.unwrapKey().flatMap(registry::getHolder).ifPresent(tagMatches::add);
-                        }
-                    }
-                    return tagMatches;
-                }
-            }
-            // Fuzzy fallback on tag names
-            String lcTag = tagStr.toLowerCase(Locale.ROOT);
-            Set<ResourceKey<T>> matchedKeys = new LinkedHashSet<>();
-            List<Holder.Reference<T>> fuzzyTagMatches = new ArrayList<>();
-            registry.getTags().forEach(pair -> {
-                String loc = pair.getFirst().location().toString().toLowerCase(Locale.ROOT);
-                if (loc.contains(lcTag)) {
-                    for (Holder<T> h : pair.getSecond()) {
-                        h.unwrapKey().ifPresent(k -> {
-                            if (matchedKeys.add(k)) {
-                                registry.getHolder(k).ifPresent(fuzzyTagMatches::add);
-                            }
-                        });
-                    }
-                }
-            });
-            return fuzzyTagMatches;
-        }
-
-        String lc = trimmed.toLowerCase(Locale.ROOT);
-        // 1. Exact full ID match (or minecraft:<query>)
-        List<Holder.Reference<T>> exactMatches = new ArrayList<>();
-        List<Holder.Reference<T>> pathExactMatches = new ArrayList<>();
-        List<Holder.Reference<T>> substringMatches = new ArrayList<>();
-        for (Holder.Reference<T> ref : all) {
-            ResourceLocation loc = ref.key().location();
-            String full = loc.toString().toLowerCase(Locale.ROOT);
-            String path = loc.getPath().toLowerCase(Locale.ROOT);
-            if (full.equals(lc) || (!lc.contains(":") && full.equals("minecraft:" + lc))) {
-                exactMatches.add(ref);
-            } else if (path.equals(lc)) {
-                pathExactMatches.add(ref);
-            } else if (full.contains(lc)) {
-                substringMatches.add(ref);
-            }
-        }
-        if (!exactMatches.isEmpty()) return exactMatches;
-        if (!pathExactMatches.isEmpty()) return pathExactMatches;
-        return substringMatches;
     }
 
     private static JsonObject blockPosJson(BlockPos pos) {
@@ -792,9 +727,9 @@ public class McCommonGameBridge implements GameBridge {
 
     private String buildTeleportCommand(ServerLevel targetLevel, int x, Integer y, int z, boolean useTildeY) {
         String yStr = (useTildeY || y == null) ? "~" : String.valueOf(y);
-        String dimId = targetLevel.dimension().location().toString();
+        String dimId = shim.getDimensionId(targetLevel);
         Object spObj = getServerPlayerObject();
-        if (spObj instanceof ServerPlayer sp && sp.serverLevel().dimension().equals(targetLevel.dimension())) {
+        if (spObj instanceof ServerPlayer sp && shim.getServerPlayerLevel(sp).dimension().equals(targetLevel.dimension())) {
             return "tp @s " + x + " " + yStr + " " + z;
         }
         return "execute in " + dimId + " run tp @s " + x + " " + yStr + " " + z;
@@ -831,17 +766,17 @@ public class McCommonGameBridge implements GameBridge {
             }
 
             BlockState state = level.getBlockState(pos);
-            ResourceLocation id = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+            String id = shim.getBlockId(state.getBlock());
 
             JsonObject out = new JsonObject();
             out.addProperty("found", true);
             out.addProperty("x", pos.getX());
             out.addProperty("y", pos.getY());
             out.addProperty("z", pos.getZ());
-            out.addProperty("id", id.toString());
+            out.addProperty("id", id);
             out.addProperty("display_name", state.getBlock().getName().getString());
             out.addProperty("is_air", state.isAir());
-            out.addProperty("replaceable", state.canBeReplaced());
+            out.addProperty("replaceable", shim.isBlockReplaceable(state));
             out.addProperty("light_emission", state.getLightEmission());
             out.addProperty("destroy_speed", state.getDestroySpeed(level, pos));
 
@@ -852,11 +787,11 @@ public class McCommonGameBridge implements GameBridge {
             out.add("properties", props);
 
             JsonArray tags = new JsonArray();
-            state.getTags().forEach(t -> tags.add(t.location().toString()));
+            state.getTags().forEach(t -> tags.add(shim.getTagId(t)));
             out.add("tags", tags);
 
             if (!state.getFluidState().isEmpty()) {
-                out.addProperty("fluid", BuiltInRegistries.FLUID.getKey(state.getFluidState().getType()).toString());
+                out.addProperty("fluid", shim.getFluidId(state.getFluidState().getType()));
                 out.addProperty("fluid_source", state.getFluidState().isSource());
             }
 
@@ -864,8 +799,8 @@ public class McCommonGameBridge implements GameBridge {
             if (be == null) be = level.getBlockEntity(pos);
             if (be != null) {
                 JsonObject beObj = new JsonObject();
-                ResourceLocation beId = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
-                beObj.addProperty("type", beId != null ? beId.toString() : be.getClass().getName());
+                String beId = shim.getBlockEntityTypeId(be.getType());
+                beObj.addProperty("type", beId != null ? beId : be.getClass().getName());
                 beObj.addProperty("class", be.getClass().getName());
 
                 if (includeNbt) {
@@ -936,20 +871,20 @@ public class McCommonGameBridge implements GameBridge {
 
             Direction dir = (side != null && !side.isBlank()) ? parseDirection(side) : null;
             BlockState state = level.getBlockState(pos);
-            ResourceLocation blockId = BuiltInRegistries.BLOCK.getKey(state.getBlock());
+            String blockId = shim.getBlockId(state.getBlock());
 
             JsonObject out = new JsonObject();
             out.addProperty("x", pos.getX());
             out.addProperty("y", pos.getY());
             out.addProperty("z", pos.getZ());
-            out.addProperty("block_id", blockId.toString());
+            out.addProperty("block_id", blockId);
             out.addProperty("display_name", state.getBlock().getName().getString());
             if (dir != null) out.addProperty("queried_side", dir.getName());
             out.addProperty("has_block_entity", be != null);
 
             if (be != null) {
-                ResourceLocation beId = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
-                out.addProperty("block_entity_type", beId != null ? beId.toString() : be.getClass().getName());
+                String beId = shim.getBlockEntityTypeId(be.getType());
+                out.addProperty("block_entity_type", beId != null ? beId : be.getClass().getName());
                 out.addProperty("block_entity_class", be.getClass().getName());
                 JsonObject probed = TechCapabilityProbe.probeBlockEntity(this, level, pos, be, dir, resolveAnyPlayer());
                 for (String key : probed.keySet()) {
@@ -993,10 +928,10 @@ public class McCommonGameBridge implements GameBridge {
                         cursor.set(cx + dx, cy + dy, cz + dz);
                         BlockState state = level.getBlockState(cursor);
                         if (state.isAir()) continue;
-                        String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+                        String id = shim.getBlockId(state.getBlock());
                         if (needle != null) {
                             if (tagFilter) {
-                                boolean tagHit = state.getTags().anyMatch(t -> t.location().toString().toLowerCase(Locale.ROOT).contains(needle));
+                                boolean tagHit = state.getTags().anyMatch(t -> shim.getTagId(t).toLowerCase(Locale.ROOT).contains(needle));
                                 if (!tagHit) continue;
                             } else {
                                 if (!id.toLowerCase(Locale.ROOT).contains(needle)) continue;
@@ -1046,7 +981,7 @@ public class McCommonGameBridge implements GameBridge {
             Inventory inv = player.getInventory();
 
             JsonObject out = new JsonObject();
-            out.addProperty("selected_hotbar_slot", inv.selected);
+            out.addProperty("selected_hotbar_slot", shim.getSelectedHotbarSlot(inv));
             out.add("main_hand", serializeItemStack(player.getMainHandItem(), player, level, includeTooltips, false));
             out.add("off_hand", serializeItemStack(player.getOffhandItem(), player, level, includeTooltips, false));
 
@@ -1058,8 +993,9 @@ public class McCommonGameBridge implements GameBridge {
             out.add("armor", armor);
 
             JsonArray items = new JsonArray();
-            for (int i = 0; i < inv.items.size(); i++) {
-                ItemStack st = inv.items.get(i);
+            int mainSize = Math.min(36, inv.getContainerSize());
+            for (int i = 0; i < mainSize; i++) {
+                ItemStack st = inv.getItem(i);
                 if (!st.isEmpty()) {
                     JsonObject o = serializeItemStack(st, player, level, includeTooltips, false);
                     o.addProperty("slot", i);
@@ -1117,9 +1053,7 @@ public class McCommonGameBridge implements GameBridge {
                     }
                 };
             } else if (itemId != null && !itemId.isBlank()) {
-                ResourceLocation rl = ResourceLocation.tryParse(itemId);
-                if (rl == null) throw new IllegalArgumentException("Invalid item_id: " + itemId);
-                Item item = BuiltInRegistries.ITEM.getOptional(rl)
+                Item item = shim.findItem(itemId)
                         .orElseThrow(() -> new IllegalArgumentException("Unknown item_id: " + itemId));
                 stack = new ItemStack(item);
             }
@@ -1136,36 +1070,35 @@ public class McCommonGameBridge implements GameBridge {
             String tagLc = tag != null && !tag.isBlank() ? (tag.startsWith("#") ? tag.substring(1) : tag).toLowerCase(Locale.ROOT) : null;
 
             JsonArray arr = new JsonArray();
-            int totalMatched = 0;
+            int[] totalMatched = {0};
 
-            for (ResourceLocation rl : BuiltInRegistries.ITEM.keySet()) {
-                if (modLc != null && !rl.getNamespace().toLowerCase(Locale.ROOT).equals(modLc)) continue;
-                Item item = BuiltInRegistries.ITEM.get(rl);
+            shim.forEachItem((idStr, item) -> {
+                String ns = namespaceOf(idStr);
+                if (modLc != null && !ns.toLowerCase(Locale.ROOT).equals(modLc)) return;
                 ItemStack st = new ItemStack(item);
-                String idStr = rl.toString();
                 String nameStr = st.getHoverName().getString();
 
                 if (qLc != null && !idStr.toLowerCase(Locale.ROOT).contains(qLc) && !nameStr.toLowerCase(Locale.ROOT).contains(qLc)) {
-                    continue;
+                    return;
                 }
                 if (tagLc != null) {
-                    boolean hasTag = st.getTags().anyMatch(t -> t.location().toString().toLowerCase(Locale.ROOT).contains(tagLc));
-                    if (!hasTag) continue;
+                    boolean hasTag = st.getTags().anyMatch(t -> shim.getTagId(t).toLowerCase(Locale.ROOT).contains(tagLc));
+                    if (!hasTag) return;
                 }
 
-                if (totalMatched >= offset && arr.size() < limit) {
+                if (totalMatched[0] >= offset && arr.size() < limit) {
                     JsonObject o = new JsonObject();
                     o.addProperty("id", idStr);
-                    o.addProperty("mod_id", rl.getNamespace());
+                    o.addProperty("mod_id", ns);
                     o.addProperty("display_name", nameStr);
                     o.addProperty("max_stack_size", st.getMaxStackSize());
                     arr.add(o);
                 }
-                totalMatched++;
-            }
+                totalMatched[0]++;
+            });
 
             JsonObject out = new JsonObject();
-            out.addProperty("total_matched", totalMatched);
+            out.addProperty("total_matched", totalMatched[0]);
             out.addProperty("offset", offset);
             out.addProperty("returned", arr.size());
             out.add("items", arr);
@@ -1181,10 +1114,10 @@ public class McCommonGameBridge implements GameBridge {
             o.addProperty("count", 0);
             return o;
         }
-        ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        String id = shim.getItemId(stack.getItem());
         o.addProperty("empty", false);
-        o.addProperty("id", id.toString());
-        o.addProperty("mod_id", id.getNamespace());
+        o.addProperty("id", id);
+        o.addProperty("mod_id", namespaceOf(id));
         o.addProperty("display_name", stack.getHoverName().getString());
         o.addProperty("count", stack.getCount());
         o.addProperty("max_stack_size", stack.getMaxStackSize());
@@ -1194,11 +1127,27 @@ public class McCommonGameBridge implements GameBridge {
             o.addProperty("durability_remaining", stack.getMaxDamage() - stack.getDamageValue());
         }
         JsonArray tags = new JsonArray();
-        stack.getTags().forEach(t -> tags.add(t.location().toString()));
+        stack.getTags().forEach(t -> tags.add(shim.getTagId(t)));
         o.add("tags", tags);
 
         shim.fillItemExtraInfo(stack, player, level, includeTooltips, includeNbt, o);
         return o;
+    }
+
+    @Override
+    public JsonObject queryRecipes(RecipeQuery query) throws Exception {
+        boolean server = hasIntegratedOrDedicatedServer();
+        Callable<RecipeCatalog> task = () -> {
+            Object world = server ? getServerLevelObject() : getClientLevelObject();
+            if (!(world instanceof Level level)) {
+                throw new IllegalStateException("Enter a world or connect to a running server to query recipes.");
+            }
+            return new McRecipeLookup(shim, level).scan(query, recipeCache);
+        };
+        RecipeCatalog catalog = server ? runOnServerThread(task) : runOnMainThread(task);
+        JsonObject result = catalog.finish(server ? this::runOnServerThread : this::runOnMainThread);
+        result.addProperty("side", server ? "server" : "client");
+        return result;
     }
 
     // --- Player & Entities ---
@@ -1213,7 +1162,7 @@ public class McCommonGameBridge implements GameBridge {
             JsonObject out = new JsonObject();
             out.addProperty("name", player.getName().getString());
             out.addProperty("uuid", player.getUUID().toString());
-            out.addProperty("dimension", level.dimension().location().toString());
+            out.addProperty("dimension", shim.getDimensionId(level));
 
             if (player instanceof ServerPlayer sp) {
                 out.addProperty("gamemode", sp.gameMode.getGameModeForPlayer().getName());
@@ -1259,7 +1208,7 @@ public class McCommonGameBridge implements GameBridge {
             out.addProperty("xp_level", player.experienceLevel);
             out.addProperty("xp_progress", round3(player.experienceProgress));
             out.addProperty("total_xp", player.totalExperience);
-            out.addProperty("on_ground", player.onGround());
+            out.addProperty("on_ground", shim.isEntityOnGround(player));
             out.addProperty("in_water", player.isInWater());
             out.addProperty("on_fire", player.isOnFire());
             out.addProperty("sneaking", player.isCrouching());
@@ -1270,7 +1219,7 @@ public class McCommonGameBridge implements GameBridge {
                 Entity veh = player.getVehicle();
                 JsonObject vObj = new JsonObject();
                 vObj.addProperty("id", veh.getId());
-                vObj.addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(veh.getType()).toString());
+                vObj.addProperty("type", shim.getEntityTypeId(veh.getType()));
                 vObj.addProperty("name", veh.getDisplayName().getString());
                 out.add("vehicle", vObj);
             }
@@ -1286,7 +1235,7 @@ public class McCommonGameBridge implements GameBridge {
             }
             out.add("status_effects", effects);
 
-            out.addProperty("selected_hotbar_slot", player.getInventory().selected);
+            out.addProperty("selected_hotbar_slot", shim.getSelectedHotbarSlot(player.getInventory()));
             out.add("main_hand", serializeItemStack(player.getMainHandItem(), player, level, false, false));
             out.add("off_hand", serializeItemStack(player.getOffhandItem(), player, level, false, false));
 
@@ -1302,7 +1251,7 @@ public class McCommonGameBridge implements GameBridge {
                     tb.addProperty("y", tbp.getY());
                     tb.addProperty("z", tbp.getZ());
                     tb.addProperty("face", bhr.getDirection().getName());
-                    tb.addProperty("id", BuiltInRegistries.BLOCK.getKey(bs.getBlock()).toString());
+                    tb.addProperty("id", shim.getBlockId(bs.getBlock()));
                     out.add("targeted_block", tb);
                 }
             }
@@ -1326,7 +1275,7 @@ public class McCommonGameBridge implements GameBridge {
             int totalMatched = 0;
 
             for (Entity e : found) {
-                String typeId = BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString();
+                String typeId = shim.getEntityTypeId(e.getType());
                 String name = e.getDisplayName().getString();
                 if (filterLc != null && !typeId.toLowerCase(Locale.ROOT).contains(filterLc)
                         && !name.toLowerCase(Locale.ROOT).contains(filterLc)) {
@@ -1349,7 +1298,7 @@ public class McCommonGameBridge implements GameBridge {
         JsonObject o = new JsonObject();
         o.addProperty("entity_id", e.getId());
         o.addProperty("uuid", e.getUUID().toString());
-        o.addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+        o.addProperty("type", shim.getEntityTypeId(e.getType()));
         o.addProperty("name", e.getDisplayName().getString());
         o.addProperty("x", round2(e.getX()));
         o.addProperty("y", round2(e.getY()));
@@ -1360,7 +1309,7 @@ public class McCommonGameBridge implements GameBridge {
             o.addProperty("max_health", round2(le.getMaxHealth()));
         }
         if (e instanceof ItemEntity ie) {
-            o.add("item", serializeItemStack(ie.getItem(), ref, e.level(), false, false));
+            o.add("item", serializeItemStack(ie.getItem(), ref, shim.getEntityLevel(e), false, false));
         }
         return o;
     }
@@ -1386,57 +1335,21 @@ public class McCommonGameBridge implements GameBridge {
                 if (server == null) throw new IllegalStateException("Server not running.");
 
                 List<String> outputLines = new ArrayList<>();
-                CommandSource collector = new CommandSource() {
-                    @Override
-                    public void sendSystemMessage(Component component) {
-                        if (component != null) {
-                            outputLines.add(component.getString());
-                        }
-                    }
-
-                    @Override
-                    public boolean acceptsSuccess() {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean acceptsFailure() {
-                        return true;
-                    }
-
-                    @Override
-                    public boolean shouldInformAdmins() {
-                        return false;
-                    }
-                };
-
                 Object spObj = asConsole ? null : getServerPlayerObject();
-                CommandSourceStack source = (spObj instanceof ServerPlayer sp)
-                        ? sp.createCommandSourceStack()
-                        : server.createCommandSourceStack();
-                source = source.withSource(collector).withPermission(4);
+                ServerPlayer sp = (spObj instanceof ServerPlayer p) ? p : null;
+                ServerLevel targetLvl = (dimension != null && !dimension.isBlank())
+                        ? resolveTargetServerLevel(server, dimension) : null;
 
-                if (dimension != null && !dimension.isBlank()) {
-                    ServerLevel targetLvl = resolveTargetServerLevel(server, dimension);
-                    source = source.withLevel(targetLvl);
-                }
-                if (x != null || y != null || z != null) {
-                    Vec3 curPos = source.getPosition();
-                    source = source.withPosition(new Vec3(
-                            x != null ? x : curPos.x,
-                            y != null ? y : curPos.y,
-                            z != null ? z : curPos.z
-                    ));
-                }
-
-                McVersionShim.CommandExecResult exec = shim.executeServerCommand(server, source, cmd);
+                String[] outDimension = new String[1];
+                McVersionShim.CommandExecResult exec = shim.executeServerCommand(
+                        server, sp, targetLvl, x, y, z, cmd, outputLines, outDimension);
                 JsonObject o = new JsonObject();
                 o.addProperty("executed", true);
                 o.addProperty("success", exec.success());
                 o.addProperty("return_value", exec.returnValue());
                 o.addProperty("mode", "server_dispatcher");
                 o.addProperty("command", cmd);
-                o.addProperty("dimension", source.getLevel().dimension().location().toString());
+                o.addProperty("dimension", outDimension[0] != null ? outDimension[0] : shim.getDimensionId(server.overworld()));
                 if (exec.error() != null && !exec.error().isBlank()) {
                     o.addProperty("error", exec.error());
                 }

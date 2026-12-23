@@ -24,10 +24,22 @@ public class McpBridgeConfig {
     public String authToken = "";
     public boolean allowActions = true;
     public boolean allowCommands = true;
+    // Opt in at launch only. Editing mcmcp.json through the bridge must never enable evaluation.
+    private final transient boolean allowKubeJsEval = Boolean.getBoolean("mcmcp.allowKubeJsEval");
     public int maxScanRadius = 32;
     public int requestTimeoutMs = 10000;
     public int defaultScreenshotMaxWidth = 1280;
     public int defaultScreenshotMaxHeight = 720;
+
+    public String kubeJsEvalDisabledReason() {
+        if (!allowKubeJsEval) return "KubeJS evaluation is disabled. Start Minecraft with -Dmcmcp.allowKubeJsEval=true.";
+        if (!allowActions || !allowCommands) return "KubeJS evaluation requires both allowActions and allowCommands.";
+        if (authToken == null || authToken.isBlank()) return "KubeJS evaluation requires a non-empty bridge authToken.";
+        if (!("127.0.0.1".equals(host) || "::1".equals(host) || "localhost".equalsIgnoreCase(host))) {
+            return "KubeJS evaluation requires a loopback bridge host (127.0.0.1, ::1 or localhost).";
+        }
+        return null;
+    }
 
     public static McpBridgeConfig load(Path configDir) {
         McpBridgeConfig config = new McpBridgeConfig();

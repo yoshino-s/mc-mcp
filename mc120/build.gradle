@@ -38,6 +38,7 @@ subprojects {
                 srcDirs += [
                     file('../../core/src/main/java'),
                     file('../../mc-shared/src/main/java'),
+                    file('../../mc-mixins-screen/src/main/java'),
                     file('../common/src/main/java')
                 ]
             }

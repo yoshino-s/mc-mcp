@@ -71,11 +71,29 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: MC 1.21.11 (Fabric + NeoForge)
+            project: mc12111
+            loaders: "fabric neoforge"
+          - name: MC 1.21.8 (Fabric + NeoForge)
+            project: mc1218
+            loaders: "fabric neoforge"
+          - name: MC 1.21.4 (Fabric + NeoForge)
+            project: mc1214
+            loaders: "fabric neoforge"
           - name: MC 1.21.1 (Fabric + NeoForge)
             project: mc121
             loaders: "fabric neoforge"
+          - name: MC 1.20.4 (Fabric + Forge + NeoForge)
+            project: mc1204
+            loaders: "fabric forge neoforge"
           - name: MC 1.20.1 (Fabric + Forge)
             project: mc120
+            loaders: "fabric forge"
+          - name: MC 1.19.2 (Fabric + Forge)
+            project: mc119
+            loaders: "fabric forge"
+          - name: MC 1.18.2 (Fabric + Forge)
+            project: mc118
             loaders: "fabric forge"
     steps:
       - uses: actions/checkout@v7

@@ -6,7 +6,7 @@ import json
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 import click
 
@@ -81,7 +81,13 @@ def main(
     compact: bool,
     json_errors: bool,
 ) -> None:
-    """Auto-discovering CLI for MC MCP Bridge (Minecraft 1.20.x & 1.21.x, Fabric/Forge/NeoForge/Quilt)."""
+    """Auto-discovering CLI for MC MCP Bridge (Minecraft 1.18.2–1.21.x, Fabric/Forge/NeoForge/Quilt)."""
+    # An explicit --port must override a URL inherited from the shell.
+    if (
+        ctx.get_parameter_source("port") == click.core.ParameterSource.COMMANDLINE
+        and ctx.get_parameter_source("url") == click.core.ParameterSource.ENVIRONMENT
+    ):
+        url = None
     ctx.obj = CliContext(
         url=url,
         host=host,
@@ -884,6 +890,392 @@ def cmd_item_info(cfg: CliContext, slot: str | None, item_id: str | None, no_too
 def cmd_item_search(cfg: CliContext, query: str | None, mod_id: str | None, tag: str | None, limit: int, offset: int) -> None:
     """Search registered items (vanilla + modded)."""
     _run_tool(cfg, "mc_search_items", {"query": query, "mod_id": mod_id, "tag": tag, "limit": limit, "offset": offset})
+
+
+# =====================================================================
+# Recipes
+# =====================================================================
+
+
+@main.group("recipe")
+def grp_recipe() -> None:
+    """Browse loaded vanilla, data pack and mod recipes."""
+
+
+_recipe_source = click.option(
+    "--source", type=click.Choice(["manager", "jei"]),
+    help="Use Minecraft's recipe manager (default) or the active JEI 19 client.",
+)
+
+
+@grp_recipe.command("types")
+@_recipe_source
+@click.option("--mod", "mod_id", help="Filter by recipe ID namespace.")
+@click.option("--query", help="Filter recipe types by keyword.")
+@click.pass_obj
+def cmd_recipe_types(cfg: CliContext, source: str | None, mod_id: str | None, query: str | None) -> None:
+    """List recipe types and counts for the current world."""
+    _run_tool(cfg, "mc_list_recipe_types", {"source": source, "mod_id": mod_id, "query": query})
+
+
+@grp_recipe.command("search")
+@click.argument("query", required=False)
+@_recipe_source
+@click.option("--input", "input_filter", help="Input ID, keyword or quoted tag (e.g. '#minecraft:planks').")
+@click.option("--output", "output_filter", help="Output ID or keyword.")
+@click.option("--type", "recipe_type", help="Exact recipe type ID from 'recipe types'.")
+@click.option("--mod", "mod_id", help="Filter by recipe ID namespace.")
+@click.option("--limit", type=click.IntRange(1, 100), default=20, show_default=True)
+@click.option("--offset", type=click.IntRange(min=0), default=0, show_default=True)
+@click.option("--details", is_flag=True, help="Include full details for each recipe on this page.")
+@click.pass_obj
+def cmd_recipe_search(
+    cfg: CliContext,
+    query: str | None,
+    source: str | None,
+    input_filter: str | None,
+    output_filter: str | None,
+    recipe_type: str | None,
+    mod_id: str | None,
+    limit: int,
+    offset: int,
+    details: bool,
+) -> None:
+    """Search recipes by keyword or browse all recipes with no filters."""
+    _run_tool(
+        cfg,
+        "mc_search_recipes",
+        {
+            "source": source,
+            "query": query,
+            "input": input_filter,
+            "output": output_filter,
+            "type": recipe_type,
+            "mod_id": mod_id,
+            "limit": limit,
+            "offset": offset,
+            "include_details": details,
+        },
+    )
+
+
+@grp_recipe.command("get")
+@click.argument("recipe_id")
+@_recipe_source
+@click.pass_obj
+def cmd_recipe_get(cfg: CliContext, recipe_id: str, source: str | None) -> None:
+    """Show details for an exact recipe ID returned by 'recipe search'."""
+    _run_tool(cfg, "mc_get_recipe", {"source": source, "recipe_id": recipe_id})
+
+
+# =====================================================================
+# KubeJS and Java diagnostics
+# =====================================================================
+
+
+@main.group("kubejs")
+def grp_kubejs() -> None:
+    """Run trusted snippets in an active KubeJS context."""
+
+
+@grp_kubejs.command("eval")
+@click.argument("script", required=False)
+@click.option(
+    "--file", "script_file", type=click.File("r", encoding="utf-8-sig"),
+    help="Read UTF-8 source from a local file or - for stdin.",
+)
+@click.option("--side", type=click.Choice(["server", "client"]), default="server", show_default=True)
+@click.pass_obj
+def cmd_kubejs_eval(cfg: CliContext, script: str | None, script_file: TextIO | None, side: str) -> None:
+    """Run SCRIPT once and return the value of its last expression.
+
+    Requires an authenticated local bridge with KubeJS eval enabled. Scripts can
+    change game state. An HTTP timeout does not stop a running script.
+    """
+    if (script is None) == (script_file is None):
+        raise click.UsageError("Provide exactly one of SCRIPT or --file.")
+    if script_file is not None:
+        try:
+            script = script_file.read(32769)
+        except (OSError, UnicodeDecodeError) as exc:
+            raise click.BadParameter(f"Could not read UTF-8 script ({exc}).", param_hint="--file") from exc
+    if not script or not script.strip():
+        raise click.UsageError("Script cannot be blank.")
+    if len(script.encode("utf-16-le")) > 32768 * 2:
+        raise click.UsageError("Script exceeds the limit of 32768 UTF-16 code units.")
+    _run_tool(cfg, "kubejs_eval", {"script": script, "side": side})
+
+
+@main.group("java")
+def grp_java() -> None:
+    """Inspect Java classes, live game types, threads and the JVM."""
+
+
+_java_limit = click.option("--limit", type=click.IntRange(1, 100), default=50, show_default=True)
+_java_offset = click.option("--offset", type=click.IntRange(min=0), default=0, show_default=True)
+
+
+@grp_java.command("runtime")
+@click.pass_obj
+def cmd_java_runtime(cfg: CliContext) -> None:
+    """Show JVM information and the runtime class names of live targets."""
+    _run_tool(cfg, "mc_java_runtime")
+
+
+@grp_java.command("search")
+@click.argument("query", required=False)
+@click.option("--mod", "mod_id", help="Restrict the search to a mod ID.")
+@_java_limit
+@_java_offset
+@click.pass_obj
+def cmd_java_search(cfg: CliContext, query: str | None, mod_id: str | None, limit: int, offset: int) -> None:
+    """Search class names in game and mod files reported by the loader."""
+    _run_tool(cfg, "mc_java_search_classes", {"query": query, "mod_id": mod_id, "limit": limit, "offset": offset})
+
+
+@grp_java.command("class")
+@click.argument("class_name", required=False)
+@click.option(
+    "--target", type=click.Choice([
+        "client_player", "server_player", "client_level", "server_level", "screen", "menu", "server", "item", "block_entity",
+    ]),
+    help="Inspect the class of a live game object.",
+)
+@click.option("--item-id", help="Registry ID for --target item, e.g. minecraft:diamond_sword.")
+@click.option("-x", type=int, help="Block entity X coordinate.")
+@click.option("-y", type=int, help="Block entity Y coordinate.")
+@click.option("-z", type=int, help="Block entity Z coordinate.")
+@click.option("--query", help="Filter members by name or signature.")
+@click.option("--inherited", is_flag=True, help="Include members from superclasses and interfaces.")
+@_java_limit
+@_java_offset
+@click.pass_obj
+def cmd_java_class(
+    cfg: CliContext, class_name: str | None, target: str | None, item_id: str | None,
+    x: int | None, y: int | None, z: int | None, query: str | None, inherited: bool, limit: int, offset: int,
+) -> None:
+    """Inspect a fully qualified CLASS_NAME or a live --target.
+
+    For block_entity, supply all three coordinates or aim at a block.
+    """
+    if (class_name is None) == (target is None) or (class_name is not None and not class_name.strip()):
+        raise click.UsageError("Provide exactly one of CLASS_NAME or --target.")
+    if target == "item":
+        if not item_id or not item_id.strip():
+            raise click.UsageError("--target item requires --item-id.")
+    elif item_id is not None:
+        raise click.UsageError("--item-id requires --target item.")
+    if (x, y, z) != (None, None, None):
+        if target != "block_entity":
+            raise click.UsageError("Coordinates require --target block_entity.")
+        if None in (x, y, z):
+            raise click.UsageError("Supply -x, -y and -z together or omit all three.")
+    _run_tool(
+        cfg,
+        "mc_java_class_info",
+        {
+            "class_name": class_name, "target": target, "item_id": item_id, "x": x, "y": y, "z": z,
+            "query": query, "inherited": inherited, "limit": limit, "offset": offset,
+        },
+    )
+
+
+@grp_java.command("threads")
+@click.argument("query", required=False)
+@click.option("--stacks", is_flag=True, help="Include stack frames for the returned threads.")
+@click.option("--max-frames", type=click.IntRange(1, 64), default=20, show_default=True)
+@_java_limit
+@_java_offset
+@click.pass_obj
+def cmd_java_threads(cfg: CliContext, query: str | None, stacks: bool, max_frames: int, limit: int, offset: int) -> None:
+    """List JVM threads, optionally filtering by thread name."""
+    _run_tool(
+        cfg,
+        "mc_java_threads",
+        {"query": query, "stacks": stacks, "max_frames": max_frames, "limit": limit, "offset": offset},
+    )
+
+
+# =====================================================================
+# Performance profiling
+# =====================================================================
+
+
+_profile_limit = click.option("--limit", type=click.IntRange(1, 50), default=10, show_default=True)
+
+
+@main.group("spark")
+def grp_spark() -> None:
+    """Sample performance and analyze local spark reports without uploading them."""
+
+
+@grp_spark.command("health")
+@click.pass_obj
+def cmd_spark_health(cfg: CliContext) -> None:
+    """Read TPS, tick duration, CPU, heap and GC metrics where available."""
+    _run_tool(cfg, "spark_health")
+
+
+@grp_spark.command("start")
+@click.option("--mode", type=click.Choice(["execution", "allocation", "ticks"]), default="execution", show_default=True)
+@click.option("--duration", type=click.IntRange(1, 600), default=30, show_default=True, help="Sampling time in seconds.")
+@click.option("--interval", type=int, help="Execution interval in ms (default 4) or allocation interval in bytes (default 524287).")
+@click.option("--thread", help="Exact thread name, e.g. 'Render thread', or '*' for all. Defaults to the game thread.")
+@click.option("--grouping", type=click.Choice(["pool", "name", "all"]), help="Group threads by pool, by name or as one.")
+@click.option("--only-ticks-over", type=click.IntRange(1, 60000), help="Slow tick threshold in ms (ticks mode default 50).")
+@click.option("--force-java", is_flag=True, help="Use the Java sampler for execution profiling.")
+@click.option("--ignore-sleeping", is_flag=True, help="Skip sleeping threads during execution profiling.")
+@click.option("--alloc-live-only", is_flag=True, help="Sample live allocations only in allocation mode.")
+@click.pass_obj
+def cmd_spark_start(
+    cfg: CliContext, mode: str, duration: int, interval: int | None, thread: str | None, grouping: str | None,
+    only_ticks_over: int | None, force_java: bool, ignore_sleeping: bool, alloc_live_only: bool,
+) -> None:
+    """Start a timed spark capture. Check progress with `spark status`."""
+    if mode == "ticks" and (interval is not None or thread is not None or grouping is not None):
+        raise click.UsageError("Ticks mode only accepts --duration and --only-ticks-over.")
+    if mode != "execution" and (force_java or ignore_sleeping):
+        raise click.UsageError("--force-java and --ignore-sleeping require execution mode.")
+    if mode != "allocation" and alloc_live_only:
+        raise click.UsageError("--alloc-live-only requires allocation mode.")
+    if mode == "allocation" and only_ticks_over is not None:
+        raise click.UsageError("--only-ticks-over requires execution or ticks mode.")
+    if interval is not None:
+        low, high = (1024, 1073741824) if mode == "allocation" else (1, 1000)
+        if not low <= interval <= high:
+            raise click.BadParameter(f"Expected {low}..{high} for {mode} mode.", param_hint="--interval")
+    if thread is not None and not thread.strip():
+        raise click.BadParameter("Provide a thread name or '*'.", param_hint="--thread")
+    _run_tool(
+        cfg,
+        "spark_profiler",
+        {
+            "action": "start", "mode": mode, "duration": duration, "interval": interval, "thread": thread,
+            "grouping": grouping, "only_ticks_over": only_ticks_over, "force_java": force_java or None,
+            "ignore_sleeping": ignore_sleeping or None, "alloc_live_only": alloc_live_only or None,
+        },
+    )
+
+
+@grp_spark.command("status")
+@click.pass_obj
+def cmd_spark_status(cfg: CliContext) -> None:
+    """Check the sampler state."""
+    _run_tool(cfg, "spark_profiler", {"action": "status"})
+
+
+@grp_spark.command("stop")
+@click.pass_obj
+def cmd_spark_stop(cfg: CliContext) -> None:
+    """Finish the bridge's active capture early and keep the results."""
+    _run_tool(cfg, "spark_profiler", {"action": "stop"})
+
+
+@grp_spark.command("cancel")
+@click.pass_obj
+def cmd_spark_cancel(cfg: CliContext) -> None:
+    """Discard the bridge's active capture."""
+    _run_tool(cfg, "spark_profiler", {"action": "cancel"})
+
+
+@grp_spark.command("reports")
+@_profile_limit
+@click.pass_obj
+def cmd_spark_reports(cfg: CliContext, limit: int) -> None:
+    """List local spark report names for `spark analyze`."""
+    _run_tool(cfg, "spark_reports", {"limit": limit})
+
+
+@grp_spark.command("analyze")
+@click.argument("report", required=False)
+@click.option("--query", help="Filter by class, method or mod.")
+@click.option("--thread", help="Filter sampled threads by a case-insensitive name fragment.")
+@_profile_limit
+@click.pass_obj
+def cmd_spark_analyze(
+    cfg: CliContext, report: str | None, query: str | None, thread: str | None, limit: int,
+) -> None:
+    """Analyze a local report or the latest bridge capture.
+
+    Use a file name from `spark reports`, 'active' for the running sampler, or
+    'ticks' for the last in-memory tick capture. Omit REPORT for the latest result.
+    """
+    if report is not None and (not report.strip() or report in (".", "..") or "/" in report or "\\" in report):
+        raise click.BadParameter("Use the file name from 'spark reports' without a path.", param_hint="REPORT")
+    _run_tool(cfg, "spark_analyze", {"report": report, "query": query, "thread": thread, "limit": limit})
+
+
+@grp_spark.command("heap")
+@click.option("--query", help="Filter by class name.")
+@_profile_limit
+@click.pass_obj
+def cmd_spark_heap(cfg: CliContext, query: str | None, limit: int) -> None:
+    """Capture a local heap summary. Garbage collection can briefly pause the game."""
+    _run_tool(cfg, "spark_heap_summary", {"query": query, "limit": limit})
+
+
+@main.group("observable")
+def grp_observable() -> None:
+    """Profile entity and block entity ticks with Observable."""
+
+
+@main.group("carpet")
+def grp_carpet() -> None:
+    """Profile server ticks and entities with Carpet."""
+
+
+_tick_duration = click.option("--duration", type=click.IntRange(1, 300), default=30, show_default=True, help="Seconds.")
+
+
+@grp_observable.command("start")
+@_tick_duration
+@click.pass_obj
+def cmd_observable_start(cfg: CliContext, duration: int) -> None:
+    """Start a timed Observable capture."""
+    _run_tool(cfg, "observable_profile", {"action": "start", "duration": duration})
+
+
+@grp_carpet.command("start")
+@click.option("--mode", type=click.Choice(["ticks", "entities"]), default="ticks", show_default=True)
+@_tick_duration
+@click.pass_obj
+def cmd_carpet_start(cfg: CliContext, mode: str, duration: int) -> None:
+    """Start a timed Carpet capture."""
+    _run_tool(cfg, "carpet_profile", {"action": "start", "mode": mode, "duration": duration})
+
+
+def _register_tick_commands(group: click.Group, tool: str) -> None:
+    @group.command("status")
+    @click.pass_obj
+    def status(cfg: CliContext) -> None:
+        """Check capture progress."""
+        _run_tool(cfg, tool, {"action": "status"})
+
+    @group.command("cancel")
+    @click.pass_obj
+    def cancel(cfg: CliContext) -> None:
+        """Discard the active capture."""
+        _run_tool(cfg, tool, {"action": "cancel"})
+
+    @group.command("stop")
+    @click.option("--query", help="Filter results by keyword.")
+    @_profile_limit
+    @click.pass_obj
+    def stop(cfg: CliContext, query: str | None, limit: int) -> None:
+        """Finish the capture early and show results."""
+        _run_tool(cfg, tool, {"action": "stop", "query": query, "limit": limit})
+
+    @group.command("analyze")
+    @click.option("--query", help="Filter results by keyword.")
+    @_profile_limit
+    @click.pass_obj
+    def analyze(cfg: CliContext, query: str | None, limit: int) -> None:
+        """Analyze the latest capture."""
+        _run_tool(cfg, tool, {"action": "analyze", "query": query, "limit": limit})
+
+
+_register_tick_commands(grp_observable, "observable_profile")
+_register_tick_commands(grp_carpet, "carpet_profile")
 
 
 # =====================================================================

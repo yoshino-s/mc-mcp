@@ -207,8 +207,8 @@ def discover_instances(
         h = explicit_host or os.environ.get("MCMCP_HOST") or DEFAULT_HOST
         add_candidate(f"http://{h}:{explicit_port}", "flag:--port", token=env_token)
 
-    # 2. Environment variables
-    if os.environ.get("MCMCP_URL"):
+    # 2. Environment variables only when no explicit endpoint was selected.
+    elif os.environ.get("MCMCP_URL"):
         add_candidate(os.environ["MCMCP_URL"], "env:MCMCP_URL", token=env_token)
     elif os.environ.get("MCMCP_PORT"):
         try:

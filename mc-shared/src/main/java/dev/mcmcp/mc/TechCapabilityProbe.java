@@ -7,7 +7,6 @@ import com.google.gson.JsonPrimitive;
 import dev.mcmcp.core.util.ReflectUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.ByteArrayTag;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.IntArrayTag;
@@ -17,7 +16,6 @@ import net.minecraft.nbt.NumericTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -48,11 +46,14 @@ final class TechCapabilityProbe {
         JsonObject out = new JsonObject();
         if (be == null) return out;
 
+        McVersionShim shim = bridge.getShim();
+
         // 0. Mod identification & suggested specialized tool (if any)
-        ResourceLocation beId = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(be.getType());
+        String beId = shim.getBlockEntityTypeId(be.getType());
         if (beId != null) {
-            out.addProperty("mod_id", beId.getNamespace());
-            String suggested = suggestDeepTool(beId.getNamespace());
+            String ns = McCommonGameBridge.namespaceOf(beId);
+            out.addProperty("mod_id", ns);
+            String suggested = suggestDeepTool(ns);
             if (suggested != null) {
                 out.addProperty("suggested_tool", suggested);
             }
@@ -74,10 +75,10 @@ final class TechCapabilityProbe {
         }
 
         // 2. Fluid tanks — auto-sweep 6 faces if null-side returns empty
-        JsonArray fluids = probeFluids(level, pos, be, side);
+        JsonArray fluids = probeFluids(shim, level, pos, be, side);
         if (fluids.isEmpty() && side == null) {
             for (Direction d : Direction.values()) {
-                fluids = probeFluids(level, pos, be, d);
+                fluids = probeFluids(shim, level, pos, be, d);
                 if (!fluids.isEmpty()) {
                     out.addProperty("fluid_detected_on_side", d.getName());
                     break;
@@ -111,7 +112,7 @@ final class TechCapabilityProbe {
 
         // 5. Common machine telemetry + universal safe reflection introspector for ANY unlisted mod
         JsonObject telemetry = probeCommonTelemetry(be);
-        JsonObject autoTelemetry = probeAutoTelemetry(be);
+        JsonObject autoTelemetry = probeAutoTelemetry(shim, be);
         for (String k : autoTelemetry.keySet()) {
             if (!telemetry.has(k)) {
                 telemetry.add(k, autoTelemetry.get(k));
@@ -122,7 +123,7 @@ final class TechCapabilityProbe {
         }
 
         // 6. Universal Fallback: Structured BlockEntity NBT summary (works for ALL 400+ ATM10 & unlisted mods)
-        JsonObject nbtSummary = probeStructuredNbt(be, level);
+        JsonObject nbtSummary = probeStructuredNbt(shim, be, level);
         if (nbtSummary.size() > 0) {
             out.add("nbt_telemetry", nbtSummary);
         }
@@ -269,8 +270,12 @@ final class TechCapabilityProbe {
         // NeoForge 1.21+ Capabilities.EnergyStorage.BLOCK
         Object cap = getNeoForgeCapability(level, pos, side, "net.neoforged.neoforge.capabilities.Capabilities$EnergyStorage", "BLOCK");
         if (cap == null) {
-            // Forge 1.20 ForgeCapabilities.ENERGY
+            // Forge 1.19.2–1.20.x ForgeCapabilities.ENERGY
             cap = getForgeCapability(be, side, "net.minecraftforge.common.capabilities.ForgeCapabilities", "ENERGY");
+        }
+        if (cap == null) {
+            // Forge 1.18.2 CapabilityEnergy.ENERGY
+            cap = getForgeCapability(be, side, "net.minecraftforge.energy.CapabilityEnergy", "ENERGY");
         }
         if (cap != null) {
             JsonObject o = serializeFeStorage(cap, "FE");
@@ -352,17 +357,21 @@ final class TechCapabilityProbe {
 
     // --- Fluids ---
 
-    private static JsonArray probeFluids(Level level, BlockPos pos, BlockEntity be, Direction side) {
+    private static JsonArray probeFluids(McVersionShim shim, Level level, BlockPos pos, BlockEntity be, Direction side) {
         JsonArray arr = new JsonArray();
 
         // 1. NeoForge 1.21+ Capabilities.FluidHandler.BLOCK
         Object handler = getNeoForgeCapability(level, pos, side, "net.neoforged.neoforge.capabilities.Capabilities$FluidHandler", "BLOCK");
         if (handler == null) {
-            // 2. Forge 1.20 ForgeCapabilities.FLUID_HANDLER
+            // 2. Forge 1.19.2–1.20.x ForgeCapabilities.FLUID_HANDLER
             handler = getForgeCapability(be, side, "net.minecraftforge.common.capabilities.ForgeCapabilities", "FLUID_HANDLER");
         }
+        if (handler == null) {
+            // 2b. Forge 1.18.2 CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY
+            handler = getForgeCapability(be, side, "net.minecraftforge.fluids.capability.CapabilityFluidHandler", "FLUID_HANDLER_CAPABILITY");
+        }
         if (handler != null) {
-            extractFromFluidHandler(handler, arr);
+            extractFromFluidHandler(shim, handler, arr);
             if (!arr.isEmpty()) return arr;
         }
 
@@ -383,8 +392,7 @@ final class TechCapabilityProbe {
                 to.addProperty("amount_mb", Math.round(amount / 81.0));
                 to.addProperty("capacity_mb", Math.round(cap / 81.0));
                 if (amount > 0 && fluid instanceof Fluid f) {
-                    ResourceLocation key = BuiltInRegistries.FLUID.getKey(f);
-                    to.addProperty("fluid_id", key.toString());
+                    to.addProperty("fluid_id", shim.getFluidId(f));
                 }
                 if (cap > 0) to.addProperty("fill_percent", round2((amount * 100.0) / cap));
                 arr.add(to);
@@ -393,13 +401,13 @@ final class TechCapabilityProbe {
         }
 
         // 4. Direct FluidHandler methods on BlockEntity or sub-handlers (Thermal, Powah, Mekanism)
-        extractFromFluidHandler(be, arr);
+        extractFromFluidHandler(shim, be, arr);
         if (!arr.isEmpty()) return arr;
 
         for (String getter : new String[]{"getTankInv", "getTank", "getFluidHandler"}) {
             Object sub = ReflectUtil.invoke(be, getter);
             if (sub != null) {
-                extractFromFluidHandler(sub, arr);
+                extractFromFluidHandler(shim, sub, arr);
                 if (!arr.isEmpty()) return arr;
             }
         }
@@ -412,14 +420,14 @@ final class TechCapabilityProbe {
                 if (t == null) continue;
                 int cap = ReflectUtil.asInt(ReflectUtil.invoke(t, "getCapacity"), 0);
                 Object fs = ReflectUtil.invoke(t, "getFluid");
-                arr.add(serializeFluidStack(idx++, fs, cap));
+                arr.add(serializeFluidStack(shim, idx++, fs, cap));
             }
         }
 
         return arr;
     }
 
-    static void extractFromFluidHandler(Object handler, JsonArray out) {
+    static void extractFromFluidHandler(McVersionShim shim, Object handler, JsonArray out) {
         if (handler == null) return;
         Object countObj = ReflectUtil.invoke(handler, "getTanks");
         if (!(countObj instanceof Number n)) return;
@@ -427,11 +435,11 @@ final class TechCapabilityProbe {
         for (int i = 0; i < count; i++) {
             Object fs = ReflectUtil.invoke(handler, "getFluidInTank", i);
             int cap = ReflectUtil.asInt(ReflectUtil.invoke(handler, "getTankCapacity", i), 0);
-            out.add(serializeFluidStack(i, fs, cap));
+            out.add(serializeFluidStack(shim, i, fs, cap));
         }
     }
 
-    static JsonObject serializeFluidStack(int index, Object fluidStack, int capacityMb) {
+    static JsonObject serializeFluidStack(McVersionShim shim, int index, Object fluidStack, int capacityMb) {
         JsonObject to = new JsonObject();
         to.addProperty("index", index);
         int amount = ReflectUtil.asInt(ReflectUtil.invoke(fluidStack, "getAmount"), 0);
@@ -442,8 +450,7 @@ final class TechCapabilityProbe {
         if (!empty && fluidStack != null) {
             Object fluidObj = ReflectUtil.invoke(fluidStack, "getFluid");
             if (fluidObj instanceof Fluid f) {
-                ResourceLocation key = BuiltInRegistries.FLUID.getKey(f);
-                to.addProperty("fluid_id", key.toString());
+                to.addProperty("fluid_id", shim.getFluidId(f));
             } else if (fluidObj != null) {
                 to.addProperty("fluid_id", fluidObj.toString());
             }
@@ -508,6 +515,9 @@ final class TechCapabilityProbe {
         Object handler = getNeoForgeCapability(level, pos, side, "net.neoforged.neoforge.capabilities.Capabilities$ItemHandler", "BLOCK");
         if (handler == null) {
             handler = getForgeCapability(be, side, "net.minecraftforge.common.capabilities.ForgeCapabilities", "ITEM_HANDLER");
+        }
+        if (handler == null) {
+            handler = getForgeCapability(be, side, "net.minecraftforge.items.CapabilityItemHandler", "ITEM_HANDLER_CAPABILITY");
         }
         if (handler != null) {
             int slots = ReflectUtil.asInt(ReflectUtil.invoke(handler, "getSlots"), 0);
@@ -596,7 +606,7 @@ final class TechCapabilityProbe {
      * Safely discovers zero-arg telemetry getters on ANY mod's BlockEntity returning immutable
      * scalar/value types (Number, Boolean, Enum, String, Component, BlockPos, ResourceLocation).
      */
-    private static JsonObject probeAutoTelemetry(BlockEntity be) {
+    private static JsonObject probeAutoTelemetry(McVersionShim shim, BlockEntity be) {
         JsonObject out = new JsonObject();
         Set<String> seen = new LinkedHashSet<>();
         int count = 0;
@@ -614,7 +624,7 @@ final class TechCapabilityProbe {
                 String name = m.getName();
                 if (!seen.add(name)) continue;
                 if (!(name.startsWith("get") || name.startsWith("is") || name.startsWith("has"))) continue;
-                if (!isSafeScalarReturnType(m.getReturnType())) continue;
+                if (!isSafeScalarReturnType(shim, m.getReturnType())) continue;
 
                 String lower = name.toLowerCase(Locale.ROOT);
                 if (containsAny(lower, BLOCKED_METHOD_FRAGMENTS)) continue;
@@ -625,7 +635,7 @@ final class TechCapabilityProbe {
                     if (val == null) continue;
                     String key = toSnakeKey(name);
                     if (key.isEmpty() || out.has(key)) continue;
-                    if (addScalarValue(out, key, val)) {
+                    if (addScalarValue(shim, out, key, val)) {
                         count++;
                     }
                 } catch (Throwable ignored) {
@@ -636,7 +646,7 @@ final class TechCapabilityProbe {
         return out;
     }
 
-    private static boolean isSafeScalarReturnType(Class<?> rt) {
+    private static boolean isSafeScalarReturnType(McVersionShim shim, Class<?> rt) {
         if (rt == void.class) return false;
         return rt.isPrimitive()
                 || Number.class.isAssignableFrom(rt)
@@ -644,11 +654,11 @@ final class TechCapabilityProbe {
                 || rt == String.class
                 || rt.isEnum()
                 || Component.class.isAssignableFrom(rt)
-                || ResourceLocation.class.isAssignableFrom(rt)
+                || shim.isResourceIdClass(rt)
                 || BlockPos.class.isAssignableFrom(rt);
     }
 
-    private static boolean addScalarValue(JsonObject out, String key, Object val) {
+    private static boolean addScalarValue(McVersionShim shim, JsonObject out, String key, Object val) {
         if (val instanceof Boolean b) {
             out.addProperty(key, b);
             return true;
@@ -683,8 +693,8 @@ final class TechCapabilityProbe {
             out.addProperty(key, bp.getX() + ", " + bp.getY() + ", " + bp.getZ());
             return true;
         }
-        if (val instanceof ResourceLocation rl) {
-            out.addProperty(key, rl.toString());
+        if (shim.isResourceId(val)) {
+            out.addProperty(key, val.toString());
             return true;
         }
         if (val instanceof String s) {
@@ -726,10 +736,10 @@ final class TechCapabilityProbe {
      * Ensures even mods with zero public API getters expose full live state (energy, fluid, recipes,
      * upgrades, bees, cards, modules, programs, buffers) in compact LLM-friendly JSON.
      */
-    private static JsonObject probeStructuredNbt(BlockEntity be, Level level) {
+    private static JsonObject probeStructuredNbt(McVersionShim shim, BlockEntity be, Level level) {
         CompoundTag tag = extractCompoundTagCrossVersion(be, level);
         if (tag == null || tag.isEmpty()) return new JsonObject();
-        JsonElement converted = convertNbtToCompactJson(tag, 0);
+        JsonElement converted = convertNbtToCompactJson(shim, tag, 0);
         if (converted instanceof JsonObject obj) {
             obj.remove("id");
             obj.remove("x");
@@ -771,16 +781,16 @@ final class TechCapabilityProbe {
         return null;
     }
 
-    private static JsonElement convertNbtToCompactJson(Tag tag, int depth) {
+    private static JsonElement convertNbtToCompactJson(McVersionShim shim, Tag tag, int depth) {
         if (tag == null) return null;
         if (tag instanceof NumericTag nt) {
-            double d = nt.getAsDouble();
-            long l = nt.getAsLong();
+            double d = shim.getNumericTagDouble(nt);
+            long l = shim.getNumericTagLong(nt);
             if (d == (double) l) return new JsonPrimitive(l);
             return new JsonPrimitive(round2(d));
         }
         if (tag instanceof StringTag st) {
-            String s = st.getAsString();
+            String s = shim.getStringTagValue(st);
             if (s.length() > 240) s = s.substring(0, 237) + "...";
             return new JsonPrimitive(s);
         }
@@ -799,13 +809,13 @@ final class TechCapabilityProbe {
             }
             JsonObject obj = new JsonObject();
             int added = 0;
-            for (String k : ct.getAllKeys()) {
+            for (String k : shim.getCompoundTagKeys(ct)) {
                 if (added >= 48) {
                     obj.addProperty("_truncated_keys", ct.size() - added);
                     break;
                 }
                 Tag child = ct.get(k);
-                JsonElement el = convertNbtToCompactJson(child, depth + 1);
+                JsonElement el = convertNbtToCompactJson(shim, child, depth + 1);
                 if (el != null) {
                     obj.add(k, el);
                     added++;
@@ -819,12 +829,12 @@ final class TechCapabilityProbe {
             }
             JsonArray arr = new JsonArray();
             for (int i = 0; i < lt.size(); i++) {
-                JsonElement el = convertNbtToCompactJson(lt.get(i), depth + 1);
+                JsonElement el = convertNbtToCompactJson(shim, lt.get(i), depth + 1);
                 if (el != null) arr.add(el);
             }
             return arr;
         }
-        return new JsonPrimitive(tag.getAsString());
+        return new JsonPrimitive(shim.getTagAsString(tag));
     }
 
     private static JsonArray collectModInterfaces(BlockEntity be) {

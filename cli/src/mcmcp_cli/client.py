@@ -134,7 +134,11 @@ class McMcpClient:
                 "arguments": {k: v for k, v in (arguments or {}).items() if v is not None},
             },
         }
-        resp = self._http_json("POST", "/mcp", body=rpc_body)
+        # Lost responses can follow a successful script or capture. Don't replay those on rediscovery.
+        retry = name not in ("kubejs_eval", "spark_heap_summary")
+        if name in ("spark_profiler", "observable_profile", "carpet_profile"):
+            retry = (arguments or {}).get("action") in ("status", "analyze")
+        resp = self._http_json("POST", "/mcp", body=rpc_body, retry_rediscover=retry)
 
         if "error" in resp and resp["error"] is not None:
             err = resp["error"]

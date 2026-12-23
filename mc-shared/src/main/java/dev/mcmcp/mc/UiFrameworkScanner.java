@@ -5,10 +5,8 @@ import com.google.gson.JsonObject;
 import dev.mcmcp.core.util.ReflectUtil;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -80,13 +78,13 @@ final class UiFrameworkScanner {
         }
 
         // 1. Vanilla AbstractWidget tree (+ Mekanism / AE2 / Create tooltips & gauges)
-        collectAbstractWidgetsRecursive(screen, screen.getFocused(), bridge, out, seen, uiFluidTanks, uiProgressBars, 0);
+        collectAbstractWidgetsRecursive(screen, screen.getFocused(), bridge, shim, out, seen, uiFluidTanks, uiProgressBars, 0);
 
         // 2. Third-party GUI frameworks
-        collectLdLibWidgets(screen, out, seen, uiFluidTanks, uiProgressBars);
+        collectLdLibWidgets(screen, shim, out, seen, uiFluidTanks, uiProgressBars);
         collectFtbLibraryWidgets(screen, bridge, out, seen);
-        collectThermalElements(screen, leftPos, topPos, out, seen, uiFluidTanks, uiProgressBars);
-        collectTitaniumAddons(screen, leftPos, topPos, bridge, out, seen, uiFluidTanks, uiProgressBars);
+        collectThermalElements(screen, leftPos, topPos, shim, out, seen, uiFluidTanks, uiProgressBars);
+        collectTitaniumAddons(screen, leftPos, topPos, bridge, shim, out, seen, uiFluidTanks, uiProgressBars);
         collectSophisticatedWidgets(screen, bridge, out, seen);
         collectOwoWidgets(screen, bridge, out, seen, uiFluidTanks, uiProgressBars);
         collectLibGuiWidgets(screen, leftPos, topPos, bridge, out, seen);
@@ -96,11 +94,11 @@ final class UiFrameworkScanner {
         collectFluxAndModernUiWidgets(screen, leftPos, topPos, bridge, out, seen);
 
         // 3. Mod-specific non-widget screen overlays (MI fluid slots & components, IE InfoAreas)
-        collectModernIndustrializationUi(screen, leftPos, topPos, out, seen, uiFluidTanks, uiProgressBars);
-        collectImmersiveEngineeringInfoAreas(screen, out, seen, uiFluidTanks);
+        collectModernIndustrializationUi(screen, leftPos, topPos, shim, out, seen, uiFluidTanks, uiProgressBars);
+        collectImmersiveEngineeringInfoAreas(screen, shim, out, seen, uiFluidTanks);
 
         // 4. Generic fallback for any remaining GuiEventListener with valid ScreenRectangle
-        collectGenericListenersRecursive(screen, screen.getFocused(), bridge, out, seen, 0);
+        collectGenericListenersRecursive(screen, screen.getFocused(), bridge, shim, out, seen, 0);
 
         return out;
     }
@@ -109,7 +107,7 @@ final class UiFrameworkScanner {
      * Extracts fluid info from modded custom fluid slots (e.g. Modern Industrialization ConfigurableFluidSlot)
      * so {@code mc_get_ui_info} exposes real fluid contents instead of looking like an empty item slot.
      */
-    static JsonObject extractCustomFluidSlot(Slot slot) {
+    static JsonObject extractCustomFluidSlot(McVersionShim shim, Slot slot) {
         if (slot == null) return null;
         String cls = slot.getClass().getName();
         if (!cls.contains("modern_industrialization") && !cls.toLowerCase(Locale.ROOT).contains("fluid")) {
@@ -134,7 +132,7 @@ final class UiFrameworkScanner {
             long capacity = ReflectUtil.asLong(ReflectUtil.invoke(slot, "getCapacity"), -1);
             if (capacity < 0 && stackObj != null) capacity = ReflectUtil.asLong(ReflectUtil.invoke(stackObj, "getCapacity"), 0);
 
-            String fluidId = resolveFluidVariantId(fluidObj != null ? fluidObj : stackObj);
+            String fluidId = resolveFluidVariantId(shim, fluidObj != null ? fluidObj : stackObj);
             if (fluidId == null && capacity <= 0) return null;
 
             JsonObject fo = new JsonObject();
@@ -159,6 +157,7 @@ final class UiFrameworkScanner {
             ContainerEventHandler container,
             GuiEventListener focused,
             McCommonGameBridge bridge,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks,
@@ -179,30 +178,35 @@ final class UiFrameworkScanner {
                 if (aw instanceof EditBox eb && text.isEmpty()) text = eb.getValue();
                 if (text.isEmpty() && !tooltips.isEmpty()) text = tooltips.get(0);
 
+                int awX = shim.getWidgetX(aw);
+                int awY = shim.getWidgetY(aw);
                 out.add(new IndexedWidget(
                         out.size(), aw, null, framework, type, "", text,
-                        aw.getX(), aw.getY(), aw.getWidth(), aw.getHeight(),
+                        awX, awY, aw.getWidth(), aw.getHeight(),
                         aw.active, aw.visible, aw == focused || aw.isFocused(),
                         tooltips));
 
                 // Mekanism GuiGauge (fluid/chemical) & GuiProgress telemetry extraction
                 if ("mekanism".equals(framework)) {
-                    extractMekanismWidgetOverlay(aw, cls, tooltips, uiFluidTanks, uiProgressBars);
+                    extractMekanismWidgetOverlay(aw, shim, cls, tooltips, uiFluidTanks, uiProgressBars);
                 }
             }
             if (child instanceof ContainerEventHandler sub && !(child instanceof AbstractWidget)) {
-                collectAbstractWidgetsRecursive(sub, focused, bridge, out, seen, uiFluidTanks, uiProgressBars, depth + 1);
+                collectAbstractWidgetsRecursive(sub, focused, bridge, shim, out, seen, uiFluidTanks, uiProgressBars, depth + 1);
             }
         }
     }
 
     private static void extractMekanismWidgetOverlay(
             AbstractWidget aw,
+            McVersionShim shim,
             String clsLc,
             List<String> tooltips,
             JsonArray uiFluidTanks,
             JsonArray uiProgressBars
     ) {
+        int awX = shim.getWidgetX(aw);
+        int awY = shim.getWidgetY(aw);
         if (clsLc.contains("gauge") && uiFluidTanks != null) {
             Object tank = ReflectUtil.invoke(aw, "getTank");
             if (tank != null) {
@@ -210,21 +214,22 @@ final class UiFrameworkScanner {
                 if (stack == null) stack = ReflectUtil.invoke(tank, "getStack");
                 int cap = ReflectUtil.asInt(ReflectUtil.invoke(tank, "getCapacity"), 0);
                 JsonObject to = stack != null
-                        ? TechCapabilityProbe.serializeFluidStack(uiFluidTanks.size(), stack, cap)
+                        ? TechCapabilityProbe.serializeFluidStack(shim, uiFluidTanks.size(), stack, cap)
                         : new JsonObject();
                 if (!to.has("fluid_id")) {
+                    String fid = resolveFluidVariantId(shim, stack);
                     to.addProperty("tank", uiFluidTanks.size());
-                    to.addProperty("fluid_id", resolveFluidVariantId(stack) != null ? resolveFluidVariantId(stack) : "minecraft:empty");
+                    to.addProperty("fluid_id", fid != null ? fid : "minecraft:empty");
                     to.addProperty("amount_mb", ReflectUtil.asLong(ReflectUtil.invoke(tank, "getStored"), 0));
                     to.addProperty("capacity_mb", cap);
                 }
                 to.addProperty("framework", "mekanism");
-                to.addProperty("x", aw.getX());
-                to.addProperty("y", aw.getY());
+                to.addProperty("x", awX);
+                to.addProperty("y", awY);
                 to.addProperty("width", aw.getWidth());
                 to.addProperty("height", aw.getHeight());
-                to.addProperty("center_x", aw.getX() + aw.getWidth() / 2.0);
-                to.addProperty("center_y", aw.getY() + aw.getHeight() / 2.0);
+                to.addProperty("center_x", awX + aw.getWidth() / 2.0);
+                to.addProperty("center_y", awY + aw.getHeight() / 2.0);
                 addTooltipsJson(to, tooltips);
                 uiFluidTanks.add(to);
             }
@@ -236,8 +241,8 @@ final class UiFrameworkScanner {
                     JsonObject po = new JsonObject();
                     po.addProperty("framework", "mekanism");
                     po.addProperty("progress", McCommonGameBridge.round3(prog));
-                    po.addProperty("x", aw.getX());
-                    po.addProperty("y", aw.getY());
+                    po.addProperty("x", awX);
+                    po.addProperty("y", awY);
                     po.addProperty("width", aw.getWidth());
                     po.addProperty("height", aw.getHeight());
                     uiProgressBars.add(po);
@@ -252,6 +257,7 @@ final class UiFrameworkScanner {
 
     private static void collectLdLibWidgets(
             Screen screen,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks,
@@ -297,7 +303,7 @@ final class UiFrameworkScanner {
                         Object fs = ReflectUtil.invoke(w, "getLastFluidInTank");
                         if (fs == null) fs = ReflectUtil.invoke(w, "getFluid");
                         int cap = ReflectUtil.asInt(ReflectUtil.invoke(w, "getLastTankCapacity"), 0);
-                        JsonObject to = TechCapabilityProbe.serializeFluidStack(uiFluidTanks.size(), fs, cap);
+                        JsonObject to = TechCapabilityProbe.serializeFluidStack(shim, uiFluidTanks.size(), fs, cap);
                         to.addProperty("framework", "ldlib");
                         if (id != null && !id.isEmpty()) to.addProperty("widget_id", id);
                         to.addProperty("x", x);
@@ -435,6 +441,7 @@ final class UiFrameworkScanner {
             Screen screen,
             int leftPos,
             int topPos,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks,
@@ -463,7 +470,7 @@ final class UiFrameworkScanner {
                 Object fs = storage != null ? ReflectUtil.invoke(storage, "getFluidStack") : null;
                 int cap = storage != null ? ReflectUtil.asInt(ReflectUtil.invoke(storage, "getCapacity"), 0) : 0;
                 if (fs != null || cap > 0) {
-                    JsonObject to = TechCapabilityProbe.serializeFluidStack(uiFluidTanks.size(), fs, cap);
+                    JsonObject to = TechCapabilityProbe.serializeFluidStack(shim, uiFluidTanks.size(), fs, cap);
                     to.addProperty("framework", "cofh");
                     to.addProperty("x", ex);
                     to.addProperty("y", ey);
@@ -503,6 +510,7 @@ final class UiFrameworkScanner {
             int leftPos,
             int topPos,
             McCommonGameBridge bridge,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks,
@@ -540,7 +548,7 @@ final class UiFrameworkScanner {
                 if (tank == null) tank = ReflectUtil.getField(addon, "fluidTank");
                 Object fs = tank != null ? ReflectUtil.invoke(tank, "getFluid") : null;
                 int cap = tank != null ? ReflectUtil.asInt(ReflectUtil.invoke(tank, "getCapacity"), 0) : 0;
-                JsonObject to = TechCapabilityProbe.serializeFluidStack(uiFluidTanks.size(), fs, cap);
+                JsonObject to = TechCapabilityProbe.serializeFluidStack(shim, uiFluidTanks.size(), fs, cap);
                 to.addProperty("framework", "titanium");
                 to.addProperty("x", sx);
                 to.addProperty("y", sy);
@@ -1053,6 +1061,7 @@ final class UiFrameworkScanner {
             Screen screen,
             int leftPos,
             int topPos,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks,
@@ -1070,7 +1079,7 @@ final class UiFrameworkScanner {
         if (menu != null && uiFluidTanks != null) {
             for (int i = 0; i < menu.slots.size(); i++) {
                 Slot slot = menu.slots.get(i);
-                JsonObject fo = extractCustomFluidSlot(slot);
+                JsonObject fo = extractCustomFluidSlot(shim, slot);
                 if (fo != null) {
                     int sx = leftPos + slot.x;
                     int sy = topPos + slot.y;
@@ -1123,6 +1132,7 @@ final class UiFrameworkScanner {
 
     private static void collectImmersiveEngineeringInfoAreas(
             Screen screen,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             JsonArray uiFluidTanks
@@ -1149,7 +1159,7 @@ final class UiFrameworkScanner {
                 Object tank = ReflectUtil.getField(ia, "fluid");
                 Object fs = tank != null ? ReflectUtil.invoke(tank, "getFluid") : null;
                 int cap = tank != null ? ReflectUtil.asInt(ReflectUtil.invoke(tank, "getCapacity"), 0) : 0;
-                JsonObject to = TechCapabilityProbe.serializeFluidStack(uiFluidTanks != null ? uiFluidTanks.size() : 0, fs, cap);
+                JsonObject to = TechCapabilityProbe.serializeFluidStack(shim, uiFluidTanks != null ? uiFluidTanks.size() : 0, fs, cap);
                 to.addProperty("framework", "immersiveengineering");
                 to.addProperty("x", x);
                 to.addProperty("y", y);
@@ -1188,6 +1198,7 @@ final class UiFrameworkScanner {
             ContainerEventHandler container,
             GuiEventListener focused,
             McCommonGameBridge bridge,
+            McVersionShim shim,
             List<IndexedWidget> out,
             Set<Object> seen,
             int depth
@@ -1196,15 +1207,15 @@ final class UiFrameworkScanner {
         for (GuiEventListener child : container.children()) {
             if (child == null || out.size() >= MAX_WIDGETS) break;
             if (!seen.contains(child) && !(child instanceof AbstractWidget)) {
-                ScreenRectangle rect = null;
+                int[] rect = null;
                 try {
-                    rect = child.getRectangle();
+                    rect = shim.getListenerBounds(child);
                 } catch (Throwable ignored) {
                 }
-                int x = rect != null ? rect.left() : ReflectUtil.asInt(ReflectUtil.invoke(child, "getX"), Integer.MIN_VALUE);
-                int y = rect != null ? rect.top() : ReflectUtil.asInt(ReflectUtil.invoke(child, "getY"), Integer.MIN_VALUE);
-                int w = rect != null ? rect.width() : ReflectUtil.asInt(ReflectUtil.invoke(child, "getWidth"), 0);
-                int h = rect != null ? rect.height() : ReflectUtil.asInt(ReflectUtil.invoke(child, "getHeight"), 0);
+                int x = rect != null ? rect[0] : ReflectUtil.asInt(ReflectUtil.invoke(child, "getX"), Integer.MIN_VALUE);
+                int y = rect != null ? rect[1] : ReflectUtil.asInt(ReflectUtil.invoke(child, "getY"), Integer.MIN_VALUE);
+                int w = rect != null ? rect[2] : ReflectUtil.asInt(ReflectUtil.invoke(child, "getWidth"), 0);
+                int h = rect != null ? rect[3] : ReflectUtil.asInt(ReflectUtil.invoke(child, "getHeight"), 0);
                 if (x != Integer.MIN_VALUE && y != Integer.MIN_VALUE && w > 0 && h > 0 && seen.add(child)) {
                     String clsName = child.getClass().getName();
                     String simpleLc = child.getClass().getSimpleName().toLowerCase(Locale.ROOT);
@@ -1213,14 +1224,15 @@ final class UiFrameworkScanner {
                     Object msg = ReflectUtil.invoke(child, "getMessage");
                     if (msg instanceof Component c) text = c.getString();
                     if (text.isEmpty() && !tips.isEmpty()) text = tips.get(0);
+                    boolean isFoc = child == focused || ReflectUtil.asBoolean(ReflectUtil.invoke(child, "isFocused"), false);
                     out.add(new IndexedWidget(
                             out.size(), child, null, detectFrameworkFromPackage(clsName, "custom"),
                             classifyWidgetType(simpleLc.contains("edit") || simpleLc.contains("text"), simpleLc),
-                            "", text, x, y, w, h, true, true, child == focused || child.isFocused(), tips));
+                            "", text, x, y, w, h, true, true, isFoc, tips));
                 }
             }
             if (child instanceof ContainerEventHandler sub) {
-                collectGenericListenersRecursive(sub, focused, bridge, out, seen, depth + 1);
+                collectGenericListenersRecursive(sub, focused, bridge, shim, out, seen, depth + 1);
             }
         }
     }
@@ -1233,10 +1245,10 @@ final class UiFrameworkScanner {
         List<String> lines = new ArrayList<>();
         if (widget == null) return lines;
 
-        // 1. Standard MC 1.20+ AbstractWidget.getTooltip()
+        // 1. Standard MC 1.19.3+ AbstractWidget.getTooltip() (accessed reflectively for 1.18.2/1.19.2 safety)
         if (widget instanceof AbstractWidget aw) {
             try {
-                Tooltip tt = aw.getTooltip();
+                Object tt = ReflectUtil.invoke(aw, "getTooltip");
                 if (tt != null) {
                     Object msg = ReflectUtil.getField(tt, "message");
                     if (msg instanceof Component c) {
@@ -1257,14 +1269,14 @@ final class UiFrameworkScanner {
                 if (res == null) continue;
                 if (res instanceof Component c) {
                     addSplitLines(lines, c.getString());
-                } else if (res instanceof Tooltip tt) {
-                    Object msg = ReflectUtil.getField(tt, "message");
-                    if (msg instanceof Component c) addSplitLines(lines, c.getString());
                 } else if (res instanceof Iterable<?> iter) {
                     for (Object item : iter) {
                         if (item instanceof Component c) addSplitLines(lines, c.getString());
                         else if (item instanceof String s) addSplitLines(lines, s);
                     }
+                } else {
+                    Object msg = ReflectUtil.getField(res, "message");
+                    if (msg instanceof Component c) addSplitLines(lines, c.getString());
                 }
                 if (!lines.isEmpty()) break;
             }
@@ -1328,14 +1340,13 @@ final class UiFrameworkScanner {
         target.add("tooltips", arr);
     }
 
-    private static String resolveFluidVariantId(Object fluidOrVariant) {
+    private static String resolveFluidVariantId(McVersionShim shim, Object fluidOrVariant) {
         if (fluidOrVariant == null) return null;
         try {
             Object fluid = ReflectUtil.invoke(fluidOrVariant, "getFluid");
             if (fluid == null) fluid = fluidOrVariant;
             if (fluid instanceof net.minecraft.world.level.material.Fluid fl) {
-                var key = net.minecraft.core.registries.BuiltInRegistries.FLUID.getKey(fl);
-                return key != null ? key.toString() : null;
+                return shim.getFluidId(fl);
             }
             Object key = ReflectUtil.invoke(fluidOrVariant, "getRegistryName");
             if (key != null) return key.toString();

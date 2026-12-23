@@ -1,0 +1,12 @@
+pluginManagement {
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        maven { url = 'https://maven.architectury.dev/' }
+        maven { url = 'https://maven.creeperhost.net/' }
+        maven { url = 'https://maven-central.storage-download.googleapis.com/maven2' }
+        gradlePluginPortal()
+    }
+}
+
+rootProject.name = 'mc-mcp-bridge-1.21.11'
+include 'fabric', 'neoforge'

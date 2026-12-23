@@ -26,7 +26,7 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp tools [--filter STR --names-only]` | `GET /tools` | List all live MCP tools (including enabled mod integrations) |
 | `mcmcp call <tool> [k=v ...] [--args JSON] [--save-image PATH]` | Any MCP tool | Direct dynamic invocation |
 
-## Core Tools (40 MCP Tools)
+## Core Tools (47 MCP Tools)
 
 | CLI Command | MCP Tool | Key Options |
 |---|---|---|
@@ -41,6 +41,13 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp item inventory` | `mc_get_inventory` | `--tooltips`, `--no-container` |
 | `mcmcp item info` | `mc_get_item_info` | `--slot`, `--id`, `--no-tooltips`, `--no-nbt` |
 | `mcmcp item search [QUERY]` | `mc_search_items` | `--mod`, `--tag`, `--limit`, `--offset` |
+| `mcmcp recipe types` | `mc_list_recipe_types` | `--source manager\|jei`, `--mod`, `--query` |
+| `mcmcp recipe search [QUERY]` | `mc_search_recipes` | `--source manager\|jei`, `--input`, `--output`, `--type`, `--mod`, `--limit` (1–100), `--offset`, `--details` |
+| `mcmcp recipe get RECIPE_ID` | `mc_get_recipe` | `--source manager\|jei` |
+| `mcmcp java runtime` | `mc_java_runtime` | — |
+| `mcmcp java search [QUERY]` | `mc_java_search_classes` | `--mod`, `--limit`, `--offset` |
+| `mcmcp java class [CLASS_NAME]` | `mc_java_class_info` | Supply a name or `--target` (`client_player`, `server_player`, `client_level`, `server_level`, `screen`, `menu`, `server`, `item` with `--item-id`, `block_entity` with optional `-x X -y Y -z Z`), `--query`, `--inherited`, `--limit`, `--offset` |
+| `mcmcp java threads [QUERY]` | `mc_java_threads` | `--stacks`, `--max-frames` (1–64), `--limit`, `--offset` |
 | `mcmcp player info` | `mc_get_player_info` | `--raycast` |
 | `mcmcp player entities` | `mc_get_nearby_entities` | `-r/--radius`, `--filter`, `--limit` |
 | `mcmcp player look` | `mc_player_look` | `--yaw`, `--pitch`, `--delta-yaw`, `--delta-pitch`, `-x/-y/-z`, `--entity-id` |
@@ -69,7 +76,7 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `mcmcp config form [FILE]` | `mc_config_form` | `--mod`, `--type`, `--section`, `--query` |
 | `mcmcp config set [FILE]` | `mc_config_set` | `--mod`, `--type`, `--path`, `--value`, `--updates`, `--backup`, `--dry-run` |
 
-## Conditional Mod Integration Tools (72 MCP Tools across 38 Integrations)
+## Conditional Mod Integration Tools (80 MCP Tools across 42 Integrations)
 
 | Integration (`modid`) | CLI Command | MCP Tool |
 |---|---|---|
@@ -145,3 +152,10 @@ mcmcp [--url URL] [--host HOST] [--port PORT] [--token TOKEN] [--timeout SEC] [-
 | `draconicevolution` | `mcmcp machine de` | `de_get_block_info` |
 | `curios` / `trinkets` | `mcmcp curios equipped` | `curios_get_equipped` |
 | `jei` | `mcmcp jei state` | `jei_get_state` |
+| `spark` | `mcmcp spark start [--mode execution\|allocation\|ticks] [--duration N]`, `status`, `stop`, `cancel` | `spark_profiler` |
+| `spark` | `mcmcp spark health`, `reports`, `analyze [REPORT] [--thread TEXT] [--query TEXT]`, `heap` | `spark_health`, `spark_reports`, `spark_analyze`, `spark_heap_summary` |
+| `observable` | `mcmcp observable start [--duration N]`, `status`, `stop`, `cancel`, `analyze` | `observable_profile` |
+| `carpet` | `mcmcp carpet start [--mode ticks\|entities] [--duration N]`, `status`, `stop`, `cancel`, `analyze` | `carpet_profile` |
+| `kubejs` | `mcmcp kubejs eval [SCRIPT] [--file PATH] [--side server\|client]` | `kubejs_eval` |
+
+For KubeJS, supply either inline source or `--file` (`-` reads stdin). The CLI sends source text in `script` and defaults `side` to `server`. This requires a local authenticated bridge with script execution enabled.
